@@ -1,4 +1,8 @@
 import { useState, useEffect, useCallback, useRef } from "react";
+import {
+  OFFICES, CURRENCIES, CURRENCY_NAMES, TRANSFER_STATUSES, statusLabel, calcPayout, nextTransferRef, makePickupCode,
+  transferFromDB, transferToDB, totalDue, owedOf, paidByCustomer, summarizeTransfers,
+} from "./transfers";
 
 const SUPABASE_URL = "https://gyxyivbxrheyoisermei.supabase.co";
 const SUPABASE_KEY = "eyJhbGciOiJIUzI1NiIsInR5cCI6IkpXVCJ9.eyJpc3MiOiJzdXBhYmFzZSIsInJlZiI6Imd5eHlpdmJ4cmhleW9pc2VybWVpIiwicm9sZSI6ImFub24iLCJpYXQiOjE3ODAwNTgxNzcsImV4cCI6MjA5NTYzNDE3N30.Tb_ExY6Uua2oVXwE_tl2GpI9phu1nS9RiZlYKOd5n1g";
@@ -62,6 +66,12 @@ const sb = {
   async update(table, id, row) {
     const res = await fetch(`${SUPABASE_URL}/rest/v1/${table}?${byId(id)}`, { method:"PATCH", headers:sbHeaders({ "Prefer":"return=representation" }), body:JSON.stringify(row) });
     return changedRows(res);
+  },
+  // Call a database function (POST /rpc/<fn>) as the signed-in user.
+  async rpc(fn, args) {
+    const res = await fetch(`${SUPABASE_URL}/rest/v1/rpc/${fn}`, { method:"POST", headers:sbHeaders(), body:JSON.stringify(args) });
+    if (!res.ok) await sbFail(res);
+    return res.json();
   },
   async remove(table, id) {
     const res = await fetch(`${SUPABASE_URL}/rest/v1/${table}?${byId(id)}`, { method:"DELETE", headers:sbHeaders({ "Prefer":"return=representation" }) });
@@ -333,7 +343,12 @@ body{font-family:"Archivo",Arial,sans-serif;background:#fff;color:#16204a;paddin
 .tk-total{display:flex;justify-content:space-between;align-items:center;padding:14px 22px;background:#f3f5f9;border-top:1px solid #d8dde8}
 .tk-total-label{font-size:12px;color:#4a5478}.tk-total-val{font-stretch:125%;font-size:22px;font-weight:800;font-variant-numeric:tabular-nums}
 .tk-paid{font-size:12px;color:#4a5478;text-align:right}
-.tk-foot{padding:10px 22px;font-size:11px;color:#6b7493;text-align:center;border-top:1px solid #e8ebf2}`;
+.tk-foot{padding:10px 22px;font-size:11px;color:#6b7493;text-align:center;border-top:1px solid #e8ebf2;line-height:1.7}
+.tr-collect{display:flex;justify-content:space-between;align-items:center;gap:18px;padding:18px 22px;border-bottom:1px dashed #d8dde8}
+.tr-payout{font-stretch:125%;font-size:30px;font-weight:800;font-variant-numeric:tabular-nums;color:#2b3990}
+.tr-code-box{text-align:center;border:2px solid #16204a;border-left:8px solid #ffd900;border-radius:6px;padding:8px 18px}
+.tr-code{font-stretch:125%;font-size:30px;font-weight:800;letter-spacing:.18em;font-variant-numeric:tabular-nums}
+.tr-note{padding:10px 22px;font-size:13px;font-weight:600;background:#e3f3ea;color:#1d7f48}`;
 
 // The logo in printed pages: an absolute address, because the print window starts empty.
 const printLogoUrl = () => `${window.location.origin}${process.env.PUBLIC_URL || ""}/logo.png`;
@@ -394,6 +409,7 @@ const Icon = ({ name, size=20 }) => {
     info:<svg {...p}><circle cx="12" cy="12" r="10"/><line x1="12" y1="16" x2="12" y2="12"/><line x1="12" y1="8" x2="12.01" y2="8"/></svg>,
     logout:<svg {...p}><path d="M9 21H5a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2h4"/><polyline points="16 17 21 12 16 7"/><line x1="21" y1="12" x2="9" y2="12"/></svg>,
     users:<svg {...p}><path d="M17 21v-2a4 4 0 0 0-4-4H5a4 4 0 0 0-4 4v2"/><circle cx="9" cy="7" r="4"/><path d="M23 21v-2a4 4 0 0 0-3-3.87"/><path d="M16 3.13a4 4 0 0 1 0 7.75"/></svg>,
+    transfer:<svg {...p}><path d="M17 3l4 4-4 4"/><path d="M3 7h18"/><path d="M7 21l-4-4 4-4"/><path d="M21 17H3"/></svg>,
     sun:<svg {...p}><circle cx="12" cy="12" r="4"/><path d="M12 2v2M12 20v2M4.93 4.93l1.41 1.41M17.66 17.66l1.41 1.41M2 12h2M20 12h2M4.93 19.07l1.41-1.41M17.66 6.34l1.41-1.41"/></svg>,
     moon:<svg {...p}><path d="M21 12.79A9 9 0 1 1 11.21 3 7 7 0 0 0 21 12.79z"/></svg>,
   };
@@ -478,6 +494,8 @@ const FIELD_NAMES = {
   from:"From", to:"To", weightKg:"Baggage", fees:"Fee", departureTime:"Departure", arrivalTime:"Arrival",
   bookingDate:"Booking date", luggageKg:"Luggage", fare:"Fare", taxes:"Taxes", departureDate:"Departure date",
   full_name:"Full name", email:"Email address", password:"Password",
+  senderPhone:"Sender phone", senderOffice:"Sending office", receiverPhone:"Receiver phone", receiverOffice:"Collects at",
+  amountSent:"Amount sent", rate:"Rate", payoutAmount:"Receiver collects",
 };
 function ErrorSummary({ errors }) {
   const list = Object.entries(errors).filter(([, msg]) => msg);
@@ -507,10 +525,10 @@ const ctl = (id, error, kind="input") => ({
 });
 
 const TagId = ({ children }) => <span className="tag-id">{children}</span>;
-const Route = ({ from, to }) => (
+const Route = ({ from, to, icon="plane" }) => (
   <span className="route" aria-label={`${from || "unknown"} to ${to || "unknown"}`}>
     <span className="route-stop">{from || "—"}</span>
-    <span className="route-line"><Icon name="plane" size={13}/></span>
+    <span className="route-line"><Icon name={icon} size={13}/></span>
     <span className="route-stop">{to || "—"}</span>
   </span>
 );
@@ -902,18 +920,18 @@ function GlobalSearch({ onNavigate }) {
     setLoading(true);
     const q=dq.trim();
     const searchTable=(table,mapper)=>{
-      const cols={cargo:["sender_name","receiver_name"],tickets:["passenger_name"],bookings:["passenger_name"]}[table];
+      const cols={cargo:["sender_name","receiver_name"],tickets:["passenger_name"],bookings:["passenger_name"],transfers:["sender_name","receiver_name"]}[table];
       const filter=cols.map(c=>`${c}.ilike.*${encodeURIComponent(q)}*`).join(",");
       const url=`${SUPABASE_URL}/rest/v1/${table}?order=created_at.desc&or=(${filter})`;
       const headers={"Content-Type":"application/json","apikey":SUPABASE_KEY,"Authorization":`Bearer ${token}`};
       return fetch(url,{headers}).then(r=>r.ok?r.json():[]).then(d=>Array.isArray(d)?d.map(mapper):[]).catch(()=>[]);
     };
-    Promise.all([searchTable("cargo",fromDB.cargo),searchTable("tickets",fromDB.tickets),searchTable("bookings",fromDB.bookings)])
-      .then(([c,t,b])=>{setResults({cargo:c.slice(0,5),tickets:t.slice(0,5),bookings:b.slice(0,5)});setOpen(true);})
+    Promise.all([searchTable("cargo",fromDB.cargo),searchTable("tickets",fromDB.tickets),searchTable("bookings",fromDB.bookings),searchTable("transfers",transferFromDB)])
+      .then(([c,t,b,tr])=>{setResults({cargo:c.slice(0,5),tickets:t.slice(0,5),bookings:b.slice(0,5),transfers:tr.slice(0,5)});setOpen(true);})
       .finally(()=>setLoading(false));
   },[dq]);
   useEffect(()=>{const h=e=>{if(wrapRef.current&&!wrapRef.current.contains(e.target))setOpen(false);};document.addEventListener("mousedown",h);return()=>document.removeEventListener("mousedown",h);},[]);
-  const total=results?results.cargo.length+results.tickets.length+results.bookings.length:0;
+  const total=results?results.cargo.length+results.tickets.length+results.bookings.length+results.transfers.length:0;
   const clear=()=>{setQuery("");setResults(null);setOpen(false);};
   const go=page=>{onNavigate(page);clear();};
   const Group=({title,rows,page,render})=>rows.length>0&&(
@@ -943,6 +961,10 @@ function GlobalSearch({ onNavigate }) {
               <span className="gresult-main">{r.passengerName}</span>
               <span className="gresult-sub">{r.bookingId} {r.from} to {r.to}, {r.seatClass}</span>
               <span className="gresult-amt">{money("$",r.total)}</span></>}/>
+            <Group title="Transfers" rows={results.transfers} page="transfers" render={r=><>
+              <span className="gresult-main">{r.senderName} to {r.receiverName}</span>
+              <span className="gresult-sub">{r.ref} {r.senderOffice} to {r.receiverOffice}, {statusLabel(r.status).toLowerCase()}</span>
+              <span className="gresult-amt">{money(r.payoutCurrency,r.payoutAmount)}</span></>}/>
           </>}
         </div>
       )}
@@ -971,6 +993,29 @@ function LedgerSide({ name, count, cur, billed, collected }) {
   );
 }
 
+// One line per currency, never added together
+function CurrencyList({ entries, empty, render }) {
+  const list = Object.entries(entries);
+  if (!list.length) return <p className="muted">{empty}</p>;
+  return <ul className="cur-list">{list.map(([c, v]) => <li key={c}>{render(c, v)}</li>)}</ul>;
+}
+
+function TransfersSummary({ transfers, missing, onNavigate }) {
+  if (missing) return <p className="muted">Transfers aren't set up yet. See the Transfers page.</p>;
+  const s = summarizeTransfers(transfers);
+  return (
+    <>
+      <CurrencyList entries={s.waiting} empty="Nothing waiting for pickup."
+        render={(c, w) => <><span className="cur-list-amt">{money(c, w.amount)}</span><span className="muted">{w.count} waiting for pickup</span></>}/>
+      <CurrencyList entries={s.fees} empty="No fees earned yet."
+        render={(c, v) => <><span className="cur-list-amt">{money(c, v)}</span><span className="muted">earned in fees</span></>}/>
+      {Object.keys(s.owed).length > 0 && <CurrencyList entries={s.owed}
+        render={(c, v) => <><span className="cur-list-amt owed">{money(c, v)}</span><span className="muted">senders still owe</span></>}/>}
+      <button type="button" className="btn btn-secondary btn-sm" style={{marginTop:12}} onClick={()=>onNavigate("transfers")}>Open transfers</button>
+    </>
+  );
+}
+
 function Bars({ entries, format }) {
   const max = Math.max(1, ...entries.map(([,v]) => v));
   return (
@@ -985,7 +1030,7 @@ function Bars({ entries, format }) {
   );
 }
 
-function Dashboard({ cargo, tickets, bookings, onNavigate }) {
+function Dashboard({ cargo, tickets, bookings, transfers = [], transfersMissing, onNavigate }) {
   const sum = (rows, f) => rows.reduce((s, r) => s + f(r), 0);
   const cBilled = sum(cargo, r => Number(r.amount||0));
   const cPaid   = sum(cargo, r => calcPaid(r.amount, r.amountPaid));
@@ -1001,6 +1046,7 @@ function Dashboard({ cargo, tickets, bookings, onNavigate }) {
     ...cargo.map(r => ({ kind:"Cargo", key:r.id, ref:<span className="item-chip">{r.description||"Cargo"}</span>, name:r.senderName||"—", sub:r.receiverName?`to ${r.receiverName}`:"", amount:money("SSP", r.amount), owed:calcBal(r.amount,r.amountPaid)>OWED_EPS, date:r.receivingDate })),
     ...tickets.map(r => ({ kind:"Ticket", key:r.id, ref:<TagId>#{r.ticketNo}</TagId>, name:r.passengerName||"—", sub:<Route from={r.from} to={r.to}/>, amount:money("$", r.fees), owed:calcBal(r.fees,r.amountPaid)>OWED_EPS, date:r.date })),
     ...bookings.map(r => ({ kind:"Booking", key:r.id, ref:<TagId>{r.bookingId||"—"}</TagId>, name:r.passengerName||"—", sub:<Route from={r.from} to={r.to}/>, amount:money("$", r.total), owed:calcBal(r.total,r.amountPaid)>OWED_EPS, date:r.bookingDate })),
+    ...transfers.map(r => ({ kind:"Transfer", key:r.id, ref:<TagId>{r.ref}</TagId>, name:r.senderName||"—", sub:<Route from={r.senderOffice} to={r.receiverOffice} icon="transfer"/>, amount:money(r.payoutCurrency, r.payoutAmount), owed:owedOf(r)>OWED_EPS, date:r.date })),
   ].sort((a,b) => new Date(b.date||0) - new Date(a.date||0)).slice(0, 8);
 
   return (
@@ -1037,6 +1083,10 @@ function Dashboard({ cargo, tickets, bookings, onNavigate }) {
         </section>
 
         <aside className="panel panel-body">
+          <div className="side-section">
+            <h2 className="side-title">Money transfers</h2>
+            <TransfersSummary transfers={transfers} missing={transfersMissing} onNavigate={onNavigate}/>
+          </div>
           <div className="side-section">
             <h2 className="side-title">Cargo billed by payment method</h2>
             {byValue(payBreak).length ? <Bars entries={byValue(payBreak)} format={v=>money("SSP", v)}/> : <p className="muted">No cargo yet.</p>}
@@ -1468,6 +1518,280 @@ function Bookings({ data, setData, toast, can }) {
 }
 
 /* ══════════════════════════════════════════════
+   MONEY TRANSFERS
+   Senders usually pay SSP at one office; receivers collect Birr at another.
+   Paying out goes through the database (pay_out_transfer), which checks the
+   pickup code, so it can't be done by editing the record.
+══════════════════════════════════════════════ */
+const curName = c => CURRENCY_NAMES[c] || c;
+const TRANSFER_TONE = { "Waiting":"partial", "Paid out":"paid", "Cancelled":"neutral", "Refunded":"neutral" };
+const TransferStatus = ({ status }) => <span className={`pill ${TRANSFER_TONE[status] || "neutral"}`}>{statusLabel(status)}</span>;
+
+// "SSP 1,200,000 and USD 300" — totals stay per currency
+const perCurrency = (rows, curOf, amtOf) => {
+  const sums = {};
+  rows.forEach(r => { const c = curOf(r); sums[c] = (sums[c] || 0) + (Number(amtOf(r)) || 0); });
+  const parts = Object.entries(sums).filter(([, v]) => v).map(([c, v]) => money(c, v));
+  return parts.length ? parts.join(" and ") : "0";
+};
+
+const PAYOUT_ERRORS = [
+  [/wrong code/, "That pickup code doesn't match. Ask the receiver to check their receipt."],
+  [/already closed/, "This transfer is no longer waiting for pickup. Reload the page to see its status."],
+  [/not found/, "This transfer no longer exists. Reload the page."],
+];
+const payoutError = msg => (PAYOUT_ERRORS.find(([re]) => re.test(msg)) || [null, msg])[1];
+
+function buildTransferReceiptHTML(t) {
+  const cell = (label, val) => `<div><div class="tk-cell-label">${label}</div><div class="tk-cell-val">${esc(val || "—")}</div></div>`;
+  const owed = owedOf(t);
+  const rate = t.sentCurrency === t.payoutCurrency ? "Same currency" : `${fmt(t.rate)} ${esc(curName(t.sentCurrency))} per 1 ${esc(curName(t.payoutCurrency))}`;
+  const closed = t.status === "Paid out"
+    ? `<div class="tr-note">Paid out ${esc(String(t.paidOutAt || "").slice(0, 10))} to ${esc(t.collectorName || t.receiverName)}${t.collectorId ? ` (ID ${esc(t.collectorId)})` : ""}.</div>`
+    : t.status !== "Waiting" ? `<div class="tr-note">This transfer was ${esc(t.status.toLowerCase())}.</div>` : "";
+  return `<div class="ticket"><div class="tk-head"><div class="tk-brand"><img class="tk-logo" src="${printLogoUrl()}" alt="Perwaani"><div><div class="tk-company">PERWAANI</div><div class="tk-sub">Money transfer receipt</div></div></div><div class="tk-kind">Reference<br><span class="tk-tag">${esc(t.ref)}</span></div></div>`
+    + `<div class="tk-route"><div><div class="tk-stop-label">Sent from</div><div class="tk-stop">${esc(t.senderOffice || "—")}</div></div><div class="tk-line">&#8594;</div><div style="text-align:right"><div class="tk-stop-label">Collect at</div><div class="tk-stop">${esc(t.receiverOffice || "—")}</div></div></div>`
+    + `<div class="tr-collect"><div><div class="tk-total-label">Receiver collects</div><div class="tr-payout">${esc(t.payoutCurrency)} ${fmt(t.payoutAmount)}</div></div><div class="tr-code-box"><div class="tk-total-label">Pickup code</div><div class="tr-code">${esc(t.pickupCode)}</div></div></div>`
+    + `<div class="tk-grid">${cell("Sender", t.senderName)}${cell("Sender phone", t.senderPhone)}${cell("Receiver", t.receiverName)}${cell("Receiver phone", t.receiverPhone)}${cell("Date", t.date)}${cell("Rate", rate)}</div>`
+    + `<div class="tk-total"><div><div class="tk-total-label">Amount sent ${esc(t.sentCurrency)} ${fmt(t.amountSent)} + fee ${fmt(t.fee)}</div><div class="tk-total-val">${esc(t.sentCurrency)} ${fmt(totalDue(t))}</div></div><div class="tk-paid">Paid ${esc(t.sentCurrency)} ${fmt(paidByCustomer(t))}<br>${owed > OWED_EPS ? `Balance due ${esc(t.sentCurrency)} ${fmt(owed)}` : "Paid in full"}</div></div>`
+    + closed
+    + `<div class="tk-foot">Give the pickup code only to the receiver. Perwaani asks for the code and an ID before paying out.<br>${COMPANY_ADDRESS} &nbsp; ${COMPANY_CONTACT}</div></div>`;
+}
+
+function PayOutDialog({ transfer: t, onClose, onPaid }) {
+  const [code, setCode] = useState("");
+  const [collector, setCollector] = useState(t.receiverName || "");
+  const [collectorId, setCollectorId] = useState("");
+  const [error, setError] = useState("");
+  const [busy, setBusy] = useState(false);
+  const ref = useDialog(onClose, "#po-code");
+  const submit = async e => {
+    e.preventDefault();
+    if (!/^\d{6}$/.test(code.trim())) { setError("Enter the 6-digit pickup code from the receiver."); return; }
+    if (!collector.trim()) { setError("Enter the name of the person collecting."); return; }
+    if (!collectorId.trim()) { setError("Enter the number on their ID or passport."); return; }
+    setBusy(true); setError("");
+    try {
+      const row = await sb.rpc("pay_out_transfer", { p_id: t.id, p_code: code.trim(), p_collector: collector.trim(), p_collector_id: collectorId.trim() });
+      onPaid(transferFromDB(Array.isArray(row) ? row[0] : row));
+    } catch (err) { setError(payoutError(err.message)); setBusy(false); }
+  };
+  return (
+    <div className="dialog-scrim" onMouseDown={e => e.target === e.currentTarget && onClose()}>
+      <form className="dialog" role="dialog" aria-modal="true" aria-labelledby="po-title" ref={ref} onSubmit={submit} noValidate>
+        <h2 id="po-title">Pay out {t.ref}</h2>
+        <p>Hand over <b className="num">{money(t.payoutCurrency, t.payoutAmount)}</b> to {t.receiverName || "the receiver"} at {t.receiverOffice || "this office"} only after the code matches and you've checked their ID.</p>
+        {error && <div className="login-error" role="alert" style={{marginTop:14}}>{error}</div>}
+        <div className="fields" style={{marginTop:16}}>
+          <Field id="po-code" label="Pickup code" span><input {...ctl("po-code")} inputMode="numeric" autoComplete="off" maxLength={6} value={code} onChange={e=>setCode(e.target.value.replace(/\D/g, ""))}/></Field>
+          <Field id="po-who" label="Collected by"><input {...ctl("po-who")} value={collector} onChange={e=>setCollector(e.target.value)}/></Field>
+          <Field id="po-id" label="ID or passport number"><input {...ctl("po-id")} value={collectorId} onChange={e=>setCollectorId(e.target.value)}/></Field>
+        </div>
+        <div className="dialog-actions">
+          <button type="button" className="btn btn-secondary" onClick={onClose}>Cancel</button>
+          <button type="submit" className="btn btn-primary" disabled={busy}>{busy ? <span className="spinner" aria-hidden="true"/> : <Icon name="check" size={16}/>}{busy ? "Checking…" : "Pay out"}</button>
+        </div>
+      </form>
+    </div>
+  );
+}
+
+function SavedTransferDialog({ transfer: t, onClose }) {
+  const ref = useDialog(onClose, "[data-print]");
+  return (
+    <div className="dialog-scrim" onMouseDown={e => e.target === e.currentTarget && onClose()}>
+      <div className="dialog" role="dialog" aria-modal="true" aria-labelledby="st-title" ref={ref}>
+        <h2 id="st-title">Transfer {t.ref} saved</h2>
+        <p>Give the sender their receipt. The receiver needs this code to collect <b className="num">{money(t.payoutCurrency, t.payoutAmount)}</b> at {t.receiverOffice}.</p>
+        <div className="code-display" aria-label={`Pickup code ${t.pickupCode.split("").join(" ")}`}>{t.pickupCode}</div>
+        <div className="dialog-actions">
+          <button type="button" className="btn btn-secondary" onClick={onClose}>Done</button>
+          <button type="button" className="btn btn-primary" data-print onClick={()=>printInNewWindow(buildTransferReceiptHTML(t))}><Icon name="print" size={16}/>Print receipt</button>
+        </div>
+      </div>
+    </div>
+  );
+}
+
+function Transfers({ data, setData, toast, can, missing }) {
+  const [showForm,setShowForm]=useState(false),[search,setSearch]=useState(""),[editing,setEditing]=useState(null),[saving,setSaving]=useState(false);
+  const [confirmDelete,setConfirmDelete]=useState(null);
+  const [waitingOnly,setWaitingOnly]=useState(false);
+  const [payingOut,setPayingOut]=useState(null);
+  const [justSaved,setJustSaved]=useState(null);
+  const emptyForm={date:today(),senderName:"",senderPhone:"",senderOffice:"Juba",receiverName:"",receiverPhone:"",receiverOffice:"",amountSent:"",sentCurrency:"SSP",fee:"",rate:"",payoutAmount:"",payoutCurrency:"ETB",amountPaid:"",status:"Waiting",remarks:""};
+  const [form,setForm]=useState(emptyForm),[errors,setErrors]=useState({});
+  // amount, rate or currency changes work out the payout again; staff can still round it by hand
+  const set=(k,v)=>{
+    setForm(f=>{const nf={...f,[k]:v};if(["amountSent","rate","sentCurrency","payoutCurrency"].includes(k))nf.payoutAmount=calcPayout(nf.amountSent,nf.rate,nf.sentCurrency,nf.payoutCurrency);return nf;});
+    // a field's error goes away as soon as it's changed; the payout follows the rate
+    setErrors(e=>{if(!e[k]&&!(k==="rate"&&e.payoutAmount))return e;const n={...e};delete n[k];if(k==="rate"||k==="amountSent")delete n.payoutAmount;return n;});
+  };
+  const sameCur=form.sentCurrency===form.payoutCurrency;
+
+  const validate=()=>{
+    const e=V.run([
+      ["date",          ()=>V.date(form.date)],
+      ["senderName",    ()=>V.required(form.senderName),()=>V.minLen(form.senderName,2)],
+      ["senderPhone",   ()=>V.phone(form.senderPhone)],
+      ["senderOffice",  ()=>V.required(form.senderOffice)],
+      ["receiverName",  ()=>V.required(form.receiverName),()=>V.minLen(form.receiverName,2)],
+      ["receiverPhone", ()=>V.phone(form.receiverPhone)],
+      ["receiverOffice",()=>V.required(form.receiverOffice)],
+      ["amountSent",    ()=>V.positiveNum(form.amountSent)],
+      ["fee",           ()=>V.nonNegNum(form.fee)],
+      ["rate",          ()=>sameCur?null:(form.rate===""||form.rate==null?"Enter the rate":V.positiveNum(form.rate))],
+      ["payoutAmount",  ()=>V.positiveNum(form.payoutAmount)],
+      ["amountPaid",    ()=>paidRule(form.amountPaid,totalDue(form))],
+    ]);
+    if(e.rate||e.amountSent)delete e.payoutAmount; // one problem, one message
+    setErrors(e);
+    return Object.keys(e).length===0;
+  };
+  const close=()=>{setShowForm(false);setEditing(null);setErrors({});};
+  const submit=async(ev)=>{
+    ev&&ev.preventDefault();
+    if(!validate())return;
+    setSaving(true);
+    try{
+      if(editing){
+        const row={...form,id:editing};
+        await sb.update("transfers",editing,transferToDB(row));
+        setData(d=>d.map(r=>r.id===editing?row:r));
+        toast(`Transfer ${row.ref} updated`,"success");
+        close();
+      }else{
+        const row={...form,id:uid("TRF"),ref:nextTransferRef(data),pickupCode:makePickupCode(),status:"Waiting"};
+        await sb.insert("transfers",transferToDB(row));
+        setData(d=>[row,...d]);
+        close();setForm(emptyForm);
+        setJustSaved(row);
+      }
+    }catch(e){
+      toast(/duplicate key|23505/.test(e.message)?"Someone saved a transfer with the same reference at the same moment. Save again to get the next one.":"Couldn't save: "+e.message,"error");
+    }
+    setSaving(false);
+  };
+  const del=async()=>{
+    const id=confirmDelete;
+    setConfirmDelete(null);
+    try{
+      await sb.remove("transfers",id);
+      setData(d=>d.filter(r=>r.id!==id));
+      toast("Transfer deleted","success");
+    }catch(e){toast("Couldn't delete: "+e.message,"error");}
+  };
+  const openNew=()=>{setForm(emptyForm);setEditing(null);setErrors({});setShowForm(true);};
+  const openEdit=r=>{setForm({...r,rate:r.rate??""});setEditing(r.id);setErrors({});setShowForm(true);};
+
+  if(missing) return (
+    <div>
+      <PageHead title="Money transfers"/>
+      <div className="panel"><div className="empty">
+        <Icon name="transfer" size={44}/>
+        <h3>Transfers aren't set up yet</h3>
+        <p>An administrator needs to run the file <b>supabase/transfers.sql</b> once in the Supabase SQL editor. Reload this page afterwards.</p>
+      </div></div>
+    </div>
+  );
+
+  const q=search.toLowerCase();
+  const filtered=data.filter(r=>[r.ref,r.senderName,r.receiverName,r.senderPhone,r.receiverPhone,r.senderOffice,r.receiverOffice].some(v=>String(v??"").toLowerCase().includes(q))&&(!waitingOnly||r.status==="Waiting"));
+  const sum=summarizeTransfers(data);
+  const waitingText=Object.entries(sum.waiting).map(([c,w])=>money(c,w.amount)).join(" and ");
+  const waitingCount=Object.values(sum.waiting).reduce((n,w)=>n+w.count,0);
+  const f=(k)=>({value:form[k]??"",onChange:e=>set(k,e.target.value)});
+
+  return (
+    <div>
+      {confirmDelete&&<ConfirmModal title="Delete this transfer?" message="The transfer and its pickup code will be removed. This can't be undone." onConfirm={del} onCancel={()=>setConfirmDelete(null)}/>}
+      {payingOut&&<PayOutDialog transfer={payingOut} onClose={()=>setPayingOut(null)} onPaid={row=>{setData(d=>d.map(r=>r.id===row.id?row:r));setPayingOut(null);toast(`${row.ref} paid out to ${row.collectorName||row.receiverName}`,"success");}}/>}
+      {justSaved&&<SavedTransferDialog transfer={justSaved} onClose={()=>setJustSaved(null)}/>}
+      <PageHead title="Money transfers" meta={waitingCount?<><strong>{waitingCount}</strong> waiting for pickup, <strong>{waitingText}</strong> to pay out</>:<>Nothing waiting for pickup</>}>
+        <div className="segmented" role="group" aria-label="Status filter">
+          <button type="button" aria-pressed={!waitingOnly} onClick={()=>setWaitingOnly(false)}>All</button>
+          <button type="button" aria-pressed={waitingOnly} onClick={()=>setWaitingOnly(true)}>Waiting for pickup</button>
+        </div>
+        <div className="search-field">
+          <Icon name="search" size={16}/>
+          <input className="input" type="search" placeholder="Search name, phone, office or TRF number" aria-label="Search transfers" value={search} onChange={e=>setSearch(e.target.value)}/>
+        </div>
+        <button type="button" className="btn btn-primary" onClick={openNew} disabled={!can("create")} title={can("create")?undefined:"Your role can't create records"}><Icon name="plus" size={16}/>Send money</button>
+      </PageHead>
+
+      {filtered.length===0?(
+        <RegisterEmpty icon="transfer" filtered={data.length>0} title="No transfers yet" body="Record money a customer sends, print their receipt, and pay it out when the receiver comes with the code."
+          action={can("create")&&<button type="button" className="btn btn-primary" onClick={openNew}><Icon name="plus" size={16}/>Send money</button>}/>
+      ):(
+        <div className="panel"><div className="table-wrap register"><table>
+          <thead><tr><th>Reference</th><th>Sender</th><th>Receiver</th><th>Route</th><th className="r">Sent</th><th className="r">To pay out</th><th>Status</th><th className="r"><span className="sr-only">Actions</span></th></tr></thead>
+          <tbody>{filtered.map(r=>{const owed=owedOf(r);return(
+            <tr key={r.id}>
+              <td><TagId>{r.ref}</TagId><div className="who-sub" style={{marginTop:4}}>{r.date||""}</div></td>
+              <td><div className="who">{r.senderName||"—"}</div><div className="who-sub">{r.senderPhone}</div></td>
+              <td><div className="who">{r.receiverName||"—"}</div><div className="who-sub">{r.receiverPhone}</div></td>
+              <td><Route from={r.senderOffice} to={r.receiverOffice} icon="transfer"/></td>
+              <td className="r amt">{money(r.sentCurrency,r.amountSent)}<div className="who-sub">fee {fmt(r.fee)}</div>{owed>OWED_EPS&&<div className="who-sub" style={{color:"var(--owed)",fontWeight:600}}>owes {fmt(owed)}</div>}</td>
+              <td className="r amt" style={{fontWeight:600}}>{money(r.payoutCurrency,r.payoutAmount)}</td>
+              <td><TransferStatus status={r.status}/></td>
+              <td><div className="row-actions">
+                {r.status==="Waiting"&&<button type="button" className="btn btn-secondary btn-sm" onClick={()=>setPayingOut(r)} disabled={!can("payout")} aria-label={`Pay out ${r.ref}`}>Pay out</button>}
+                <button type="button" className="icon-btn" onClick={()=>printInNewWindow(buildTransferReceiptHTML(r))} aria-label={`Print receipt for ${r.ref}`} title="Print receipt"><Icon name="print" size={16}/></button>
+                <button type="button" className="icon-btn" onClick={()=>openEdit(r)} disabled={!can("edit")} aria-label={`Edit ${r.ref}`} title="Edit"><Icon name="edit" size={16}/></button>
+                <button type="button" className="icon-btn danger" onClick={()=>setConfirmDelete(r.id)} disabled={!can("delete")} aria-label={`Delete ${r.ref}`} title="Delete"><Icon name="trash" size={16}/></button>
+              </div></td>
+            </tr>);})}</tbody>
+          <tfoot><tr><td colSpan={8} style={{fontWeight:500,whiteSpace:"normal"}}>
+            <span style={{fontWeight:700}}>Total{filtered.length!==data.length?` of ${filtered.length} shown`:""}</span>
+            <span className="foot-fig">Sent <b>{perCurrency(filtered,r=>r.sentCurrency,r=>r.amountSent)}</b></span>
+            <span className="foot-fig">Fees <b>{perCurrency(filtered,r=>r.sentCurrency,r=>r.fee)}</b></span>
+            <span className="foot-fig">To pay out <b>{perCurrency(filtered,r=>r.payoutCurrency,r=>r.payoutAmount)}</b></span>
+          </td></tr></tfoot>
+        </table></div></div>
+      )}
+
+      {showForm&&(
+        <Drawer title={editing?`Edit transfer ${form.ref}`:"Send money"} onClose={close}
+          footer={<><PaySummary cur={form.sentCurrency} amount={totalDue(form)||""} amountPaid={form.amountPaid}/><span className="spacer"/><button type="button" className="btn btn-secondary" onClick={close}>Cancel</button><SaveButton saving={saving} label={editing?"Save changes":"Save transfer"} form="transfer-form"/></>}>
+          <form id="transfer-form" onSubmit={submit} noValidate>
+            <datalist id="offices">{OFFICES.map(o=><option key={o} value={o}/>)}</datalist>
+            <ErrorSummary errors={errors}/>
+            <fieldset className="fieldset"><legend>Sender</legend><div className="fields">
+              <Field id="tr-sname" label="Name" required error={errors.senderName} span><input {...ctl("tr-sname",errors.senderName)} autoComplete="off" {...f("senderName")}/></Field>
+              <Field id="tr-sphone" label="Phone" error={errors.senderPhone}><input {...ctl("tr-sphone",errors.senderPhone)} type="tel" {...f("senderPhone")}/></Field>
+              <Field id="tr-soffice" label="Sending office" required error={errors.senderOffice}><input {...ctl("tr-soffice",errors.senderOffice)} list="offices" {...f("senderOffice")}/></Field>
+              <Field id="tr-date" label="Date" required error={errors.date}><input {...ctl("tr-date",errors.date)} type="date" {...f("date")}/></Field>
+            </div></fieldset>
+            <fieldset className="fieldset"><legend>Receiver</legend><div className="fields">
+              <Field id="tr-rname" label="Name" required error={errors.receiverName} span><input {...ctl("tr-rname",errors.receiverName)} autoComplete="off" {...f("receiverName")}/></Field>
+              <Field id="tr-rphone" label="Phone" error={errors.receiverPhone}><input {...ctl("tr-rphone",errors.receiverPhone)} type="tel" {...f("receiverPhone")}/></Field>
+              <Field id="tr-roffice" label="Collects at" required error={errors.receiverOffice} hint="Pick an office or type another place"><input {...ctl("tr-roffice",errors.receiverOffice)} list="offices" placeholder="Gambella" {...f("receiverOffice")}/></Field>
+            </div></fieldset>
+            <fieldset className="fieldset"><legend>Money</legend><div className="fields">
+              <Field id="tr-amount" label={`Amount sent (${curName(form.sentCurrency)})`} required error={errors.amountSent}><input {...ctl("tr-amount",errors.amountSent)} type="number" min="0" inputMode="decimal" onKeyDown={blockSci} {...f("amountSent")}/></Field>
+              <Field id="tr-scur" label="Sender pays in"><select {...ctl("tr-scur",null,"select")} {...f("sentCurrency")}>{CURRENCIES.map(c=><option key={c} value={c}>{curName(c)}</option>)}</select></Field>
+              <Field id="tr-rate" label={sameCur?"Rate":`Rate (${curName(form.sentCurrency)} per 1 ${curName(form.payoutCurrency)})`} required={!sameCur} error={errors.rate} hint={sameCur?"Same currency, no exchange":undefined}>
+                <input {...ctl("tr-rate",errors.rate)} type="number" min="0" inputMode="decimal" onKeyDown={blockSci} disabled={sameCur} value={sameCur?1:form.rate??""} onChange={e=>set("rate",e.target.value)}/>
+              </Field>
+              <Field id="tr-pcur" label="Receiver collects in"><select {...ctl("tr-pcur",null,"select")} {...f("payoutCurrency")}>{CURRENCIES.map(c=><option key={c} value={c}>{curName(c)}</option>)}</select></Field>
+              <Field id="tr-payout" label={`Receiver collects (${curName(form.payoutCurrency)})`} required error={errors.payoutAmount} hint="Worked out from the rate; you can round it" span><input {...ctl("tr-payout",errors.payoutAmount)} type="number" min="0" inputMode="decimal" onKeyDown={blockSci} {...f("payoutAmount")}/></Field>
+              <Field id="tr-fee" label={`Fee (${curName(form.sentCurrency)})`} error={errors.fee}><input {...ctl("tr-fee",errors.fee)} type="number" min="0" inputMode="decimal" onKeyDown={blockSci} {...f("fee")}/></Field>
+              <Field id="tr-paid" label={`Sender paid (${curName(form.sentCurrency)})`} error={errors.amountPaid} hint="Leave blank if paid in full"><input {...ctl("tr-paid",errors.amountPaid)} type="number" min="0" inputMode="decimal" onKeyDown={blockSci} {...f("amountPaid")}/></Field>
+              {editing&&<Field id="tr-status" label="Status" span hint={form.status==="Paid out"?`Paid out by ${form.paidOutBy||"staff"} to ${form.collectorName||"the receiver"}`:"Use Pay out in the register to hand over the money"}>
+                <select {...ctl("tr-status",null,"select")} {...f("status")} disabled={form.status==="Paid out"}>
+                  {(form.status==="Paid out"?["Paid out"]:["Waiting","Cancelled","Refunded"]).map(s=><option key={s} value={s}>{statusLabel(s)}</option>)}
+                </select>
+              </Field>}
+              <Field id="tr-remarks" label="Remarks" span><input {...ctl("tr-remarks")} {...f("remarks")}/></Field>
+            </div></fieldset>
+          </form>
+        </Drawer>
+      )}
+    </div>
+  );
+}
+
+/* ══════════════════════════════════════════════
    INVOICES
 ══════════════════════════════════════════════ */
 function Invoice({ cargo, tickets, bookings, toast }) {
@@ -1566,7 +1890,7 @@ function Invoice({ cargo, tickets, bookings, toast }) {
    REPORTS
    SSP (cargo) and USD (travel) are never added together.
 ══════════════════════════════════════════════ */
-function Reports({ cargo, tickets, bookings }) {
+function Reports({ cargo, tickets, bookings, transfers = [], transfersMissing }) {
   const TRANSACTION_TARGET = 50;
   const sum = (rows, f) => rows.reduce((s, r) => s + f(r), 0);
   const line = (rows, amt) => ({ count: rows.length, billed: sum(rows, r => Number(amt(r)||0)), paid: sum(rows, r => calcPaid(amt(r), r.amountPaid)) });
@@ -1615,6 +1939,27 @@ function Reports({ cargo, tickets, bookings }) {
         </section>
 
         <section className="panel">
+          <div className="panel-head"><h2 className="panel-title">Money transfers</h2><span className="panel-note">Fees are Perwaani's income; the rest belongs to customers</span></div>
+          {transfersMissing ? <p className="muted" style={{marginTop:14}}>Transfers aren't set up yet. See the Transfers page.</p> : (
+          <div className="table-wrap" style={{marginTop:14}}><table>
+            <thead><tr><th>Status</th><th className="r">Transfers</th><th className="r">Customers sent</th><th className="r">Receivers collect</th><th className="r">Fees</th></tr></thead>
+            <tbody>{TRANSFER_STATUSES.map(st => {
+              const rows = transfers.filter(r => r.status === st);
+              return (
+                <tr key={st}>
+                  <td className="who">{statusLabel(st)}</td>
+                  <td className="r amt">{rows.length}</td>
+                  <td className="r amt">{perCurrency(rows, r=>r.sentCurrency, r=>r.amountSent)}</td>
+                  <td className="r amt">{perCurrency(rows, r=>r.payoutCurrency, r=>r.payoutAmount)}</td>
+                  <td className="r amt">{st==="Cancelled"||st==="Refunded" ? <span className="muted">not earned</span> : perCurrency(rows, r=>r.sentCurrency, r=>r.fee)}</td>
+                </tr>
+              );
+            })}</tbody>
+            <tfoot><tr><td>Senders still owe</td><td colSpan={4} className="r" style={{whiteSpace:"normal"}}>{(()=>{const o=summarizeTransfers(transfers).owed;const parts=Object.entries(o).map(([c,v])=>money(c,v));return parts.length?<span style={{color:"var(--owed)"}}>{parts.join(" and ")}</span>:"Nothing";})()}</td></tr></tfoot>
+          </table></div>)}
+        </section>
+
+        <section className="panel">
           <div className="panel-head"><h2 className="panel-title">Targets</h2></div>
           <div className="table-wrap" style={{marginTop:14}}><table>
             <thead><tr><th>Measure</th><th className="r">Actual</th><th className="r">Target</th><th className="r">Gap</th><th>Achieved</th><th>Owner</th></tr></thead>
@@ -1648,6 +1993,7 @@ const NAV = [
     { id:"cargo", label:"Cargo", icon:"cargo" },
     { id:"ticketing", label:"Tickets", icon:"ticket" },
     { id:"bookings", label:"Bookings", icon:"booking" },
+    { id:"transfers", label:"Transfers", icon:"transfer" },
   ]},
   { group:"Finance", items:[
     { id:"invoice", label:"Invoices", icon:"invoice" },
@@ -1655,7 +2001,7 @@ const NAV = [
   ]},
   { group:"Admin", admin:true, items:[{ id:"users", label:"Users", icon:"users" }] },
 ];
-const TITLES = { dashboard:"Dashboard", cargo:"Cargo", ticketing:"Tickets", bookings:"Bookings", invoice:"Invoices", reports:"Reports", users:"Users" };
+const TITLES = { dashboard:"Dashboard", cargo:"Cargo", ticketing:"Tickets", bookings:"Bookings", transfers:"Transfers", invoice:"Invoices", reports:"Reports", users:"Users" };
 
 export default function App() {
   const [session, setSession] = useState(()=>getSession());
@@ -1667,6 +2013,8 @@ export default function App() {
   const [cargo,setCargo]      = useState([]);
   const [tickets,setTickets]  = useState([]);
   const [bookings,setBookings]= useState([]);
+  const [transfers,setTransfers]= useState([]);
+  const [transfersMissing,setTransfersMissing]= useState(false);
   const [loading,setLoading]  = useState(true);
   const [dbError,setDbError]  = useState(null);
   const [toast,setToast]      = useState(null);
@@ -1694,7 +2042,7 @@ export default function App() {
     const r = session?.role;
     if (r==="admin")   return true;
     if (r==="manager") return action!=="delete" && action!=="manage_users";
-    if (r==="staff")   return action==="view" || action==="create";
+    if (r==="staff")   return action==="view" || action==="create" || action==="payout";
     return action==="view";
   };
 
@@ -1723,7 +2071,16 @@ export default function App() {
       sb.select("cargo").then(r=>r.map(fromDB.cargo)),
       sb.select("tickets").then(r=>r.map(fromDB.tickets)),
       sb.select("bookings").then(r=>r.map(fromDB.bookings)),
-    ]).then(([c,t,b])=>{setCargo(c);setTickets(t);setBookings(b);setLoading(false);})
+      // Transfers are loaded on their own: until supabase/transfers.sql has been
+      // run the table doesn't exist, and that mustn't stop the rest of the app.
+      sb.select("transfers").then(r=>({ rows:r.map(transferFromDB) }), e=>({ error:e })),
+    ]).then(([c,t,b,tr])=>{
+      setCargo(c);setTickets(t);setBookings(b);
+      if (tr.rows) { setTransfers(tr.rows); setTransfersMissing(false); }
+      else if (/PGRST205|42P01|does not exist|Could not find the table/.test(tr.error.message)) setTransfersMissing(true);
+      else throw tr.error;
+      setLoading(false);
+    })
     .catch(e=>{setDbError(e.message);setLoading(false);});
   },[userId]);
 
@@ -1806,12 +2163,13 @@ export default function App() {
             </div>
           ) : (
             <>
-              {page==="dashboard" && <Dashboard cargo={cargo} tickets={tickets} bookings={bookings} onNavigate={navigate}/>}
+              {page==="dashboard" && <Dashboard cargo={cargo} tickets={tickets} bookings={bookings} transfers={transfers} transfersMissing={transfersMissing} onNavigate={navigate}/>}
               {page==="cargo"     && <CargoRegister data={cargo}    setData={setCargo}    toast={showToast} can={can}/>}
               {page==="ticketing" && <Ticketing     data={tickets}  setData={setTickets}  toast={showToast} can={can}/>}
               {page==="bookings"  && <Bookings      data={bookings} setData={setBookings} toast={showToast} can={can}/>}
+              {page==="transfers" && <Transfers     data={transfers} setData={setTransfers} toast={showToast} can={can} missing={transfersMissing}/>}
               {page==="invoice"   && <Invoice cargo={cargo} tickets={tickets} bookings={bookings} toast={showToast}/>}
-              {page==="reports"   && <Reports cargo={cargo} tickets={tickets} bookings={bookings}/>}
+              {page==="reports"   && <Reports cargo={cargo} tickets={tickets} bookings={bookings} transfers={transfers} transfersMissing={transfersMissing}/>}
               {page==="users"     && isAdmin && <UserManagement session={session} toast={showToast}/>}
             </>
           )}

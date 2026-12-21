@@ -534,6 +534,20 @@ button.gsearch-end:hover { color: var(--ink); background: var(--surface-2); }
 .inv-table tfoot tr.grand td { border-top: 2px solid #16204a; font-size: 16px; font-weight: 800; color: #2b3990; padding-top: 12px; }
 .inv-footer { margin-top: 32px; text-align: center; font-size: 11px; color: #6b7493; border-top: 1px solid #e8ebf2; padding-top: 12px; line-height: 1.7; }
 
+/* ── Transfers ────────────────────────────────────────────── */
+.btn-sm { min-height: 30px; padding: 4px 10px; font-size: 13px; margin-right: 4px; }
+.code-display {
+  margin: 18px 0 4px; padding: 12px; text-align: center;
+  font-stretch: 125%; font-weight: 800; font-size: 34px; letter-spacing: 0.2em; font-variant-numeric: tabular-nums;
+  border: 2px solid var(--ink); border-left: 8px solid var(--yellow); border-radius: 6px;
+}
+.cur-list { list-style: none; margin: 0 0 10px; padding: 0; display: grid; gap: 6px; }
+.cur-list li { display: flex; justify-content: space-between; align-items: baseline; gap: 12px; font-size: 13px; }
+.cur-list-amt { font-weight: 700; font-variant-numeric: tabular-nums; white-space: nowrap; }
+.cur-list-amt.owed { color: var(--owed); }
+.foot-fig { margin-left: 20px; color: var(--ink-2); white-space: nowrap; }
+.foot-fig b { color: var(--ink); }
+
 /* ── Reports ──────────────────────────────────────────────── */
 .report-grid { display: grid; gap: 20px; }
 .kpi-meter { display: flex; align-items: center; gap: 10px; min-width: 140px; }

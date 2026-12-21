@@ -41,6 +41,19 @@ Changing roles and deleting users was protected only by hiding the Users page. `
 
 The next ticket number (and `BKG-` id) is the highest number among the records already loaded, plus one. Two clerks issuing at the same moment get the same number. Add a unique constraint on `tickets.ticket_no` and `bookings.booking_id`, and generate them in the database (a sequence or a default).
 
+### 5a. Money transfers need their own database step (setup)
+
+The Transfers page needs the `transfers` table. Until an administrator runs [`supabase/transfers.sql`](supabase/transfers.sql) once in the Supabase SQL editor, the page explains this and the rest of the app works as before. The script:
+
+- creates the table, with a unique `TRF-` reference and an allowed list of statuses;
+- applies the same roles as the other registers: everyone signed in can read, staff can record, managers can cancel or refund, and only admins can delete. Visitors who aren't signed in get nothing;
+- adds `pay_out_transfer()`, the only way to mark a transfer paid out. It checks the 6-digit pickup code inside the database and records who paid it out. Staff can't change a transfer any other way.
+
+Two limits to know about:
+
+- Like ticket numbers (item 5), the `TRF-` reference comes from the records already loaded. Two clerks saving at the same moment get the same number; the database refuses the second, and the app asks that clerk to save again.
+- Anyone who can read transfers can see the pickup codes, viewers included. The code proves the receiver has the receipt; staff still check an ID at payout. To hide codes from viewers, move the code to a table only staff can read.
+
 ### 6. The session token is stored in localStorage (low)
 
 Any script running on the page can read it. That is why the print-window XSS below mattered. Supabase's own client does the same, so this is an accepted trade-off for a single-page app. Keep third-party scripts off the site.
