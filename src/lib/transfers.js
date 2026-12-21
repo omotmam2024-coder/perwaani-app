@@ -97,3 +97,12 @@ export function summarizeTransfers(rows) {
   }
   return { waiting, fees, owed };
 }
+
+
+/* ══════════════════════════════════════════════
+   MONEY TRANSFERS
+   Senders usually pay SSP at one office; receivers collect Birr at another.
+   Paying out goes through the database (pay_out_transfer), which checks the
+   pickup code, so it can't be done by editing the record.
+══════════════════════════════════════════════ */
+export const curName = c => CURRENCY_NAMES[c] || c;

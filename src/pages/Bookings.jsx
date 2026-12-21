@@ -1,0 +1,153 @@
+import { useState } from "react";
+import { ConfirmModal, Drawer, ErrorSummary, Field, Icon, PageHead, PaySummary, RegisterEmpty, RegisterTools, Route, RowActions, SaveButton, StatusPill, TagId, ctl } from "../components/ui";
+import { OWED_EPS, calcBal, calcPaid, fmt, money, today, uid } from "../lib/format";
+import { saveWithPaid, savedField, toDB } from "../lib/records";
+import { sb } from "../lib/supabase";
+import { V, blockSci, paidRule } from "../lib/validate";
+
+
+/* ══════════════════════════════════════════════
+   BOOKINGS
+══════════════════════════════════════════════ */
+export function Bookings({ data, setData, toast, can }) {
+  const [showForm,setShowForm]=useState(false),[search,setSearch]=useState(""),[editing,setEditing]=useState(null),[saving,setSaving]=useState(false);
+  const [confirmDelete,setConfirmDelete]=useState(null);
+  const [owedOnly,setOwedOnly]=useState(false);
+  const emptyForm={bookingDate:today(),passengerName:"",phone:"",idPassport:"",from:"",to:"",flightNo:"",departureDate:"",departureTime:"",seatClass:"Economy",luggageKg:"",fare:"",taxes:"",total:0,status:"Booked",amountPaid:""};
+  const [form,setForm]=useState(emptyForm),[errors,setErrors]=useState({});
+  const set=(k,v)=>setForm(f=>{const nf={...f,[k]:v};if(k==="fare"||k==="taxes")nf.total=(parseFloat(k==="fare"?v:nf.fare)||0)+(parseFloat(k==="taxes"?v:nf.taxes)||0);return nf;});
+  const validate = () => {
+    const e = V.run([
+      ["bookingDate",   () => V.date(form.bookingDate)],
+      ["passengerName", () => V.required(form.passengerName), () => V.minLen(form.passengerName, 2)],
+      ["phone",         () => V.phone(form.phone)],
+      ["from",          () => V.required(form.from)],
+      ["to",            () => V.required(form.to), () => V.notSameRoute(form.from, form.to)],
+      ["luggageKg",     () => V.nonNegNum(form.luggageKg)],
+      ["fare",          () => V.positiveNum(form.fare)],
+      ["taxes",         () => V.nonNegNum(form.taxes)],
+      ["amountPaid",    () => paidRule(form.amountPaid, form.total)],
+    ]);
+    // A new booking can't depart in the past; an existing one may already have flown.
+    if (form.departureDate && !editing) {
+      const past = V.dateNotPast(form.departureDate);
+      if (past) e.departureDate = past;
+    }
+    if (form.bookingDate && form.departureDate && !e.departureDate) {
+      const order = V.dateOrder(form.bookingDate, form.departureDate, "the booking date");
+      if (order) e.departureDate = order;
+    }
+    setErrors(e);
+    return Object.keys(e).length === 0;
+  };
+  const getNextBookingId = () => {
+    if (!data.length) return "BKG-0001";
+    const maxSeq = Math.max(...data.map(r => { const m = (r.bookingId || "").match(/BKG-(\d+)/); return m ? parseInt(m[1], 10) : 0; }));
+    return `BKG-${String(maxSeq + 1).padStart(4, "0")}`;
+  };
+  const close=()=>{setShowForm(false);setEditing(null);setErrors({});};
+  const submit=async(ev)=>{
+    ev && ev.preventDefault();
+    if(!validate()) return;
+    setSaving(true);
+    try{
+      const id=editing||uid("B"),bkgId=editing?form.bookingId:getNextBookingId(),total=(parseFloat(form.fare)||0)+(parseFloat(form.taxes)||0),row={...form,id,bookingId:bkgId,total};
+      if(editing){
+        await saveWithPaid("update","bookings",editing,toDB.bookings(row),toast);
+        setData(d=>d.map(r=>r.id===editing?row:r));
+        toast(`Booking ${bkgId} updated`,"success");
+      } else {
+        // The database assigns the booking ID (supabase/ticket-booking-numbers.sql)
+        const saved=await saveWithPaid("insert","bookings",null,toDB.bookings(row),toast);
+        const bookingId=savedField(saved,"booking_id")??bkgId;
+        setData(d=>[{...row,bookingId},...d]);
+        toast(`Booking ${bookingId} created`,"success");
+      }
+      close();setForm(emptyForm);
+    }catch(e){toast("Couldn't save: "+e.message,"error");}
+    setSaving(false);
+  };
+  const del=async()=>{
+    const id=confirmDelete;
+    setConfirmDelete(null);
+    try{
+      await sb.remove("bookings",id);
+      setData(d=>d.filter(r=>r.id!==id));
+      toast("Booking deleted","success");
+    }catch(e){toast("Couldn't delete: "+e.message,"error");}
+  };
+  const openNew=()=>{setForm(emptyForm);setEditing(null);setErrors({});setShowForm(true);};
+  const openEdit=r=>{setForm(r);setEditing(r.id);setErrors({});setShowForm(true);};
+  const q=search.toLowerCase();
+  const filtered=data.filter(r=>[r.passengerName,r.bookingId,r.phone,r.from,r.to,r.flightNo].some(v=>String(v??"").toLowerCase().includes(q))&&(!owedOnly||calcBal(r.total,r.amountPaid)>OWED_EPS));
+  const totalRev=filtered.reduce((s,r)=>s+Number(r.total||0),0);
+  const totalPaid=filtered.reduce((s,r)=>s+calcPaid(r.total,r.amountPaid),0),totalBal=filtered.reduce((s,r)=>s+calcBal(r.total,r.amountPaid),0);
+  const allOwed=data.reduce((s,r)=>s+calcBal(r.total,r.amountPaid),0);
+  const f=(k)=>({value:form[k]??"",onChange:e=>set(k,e.target.value)});
+
+  return (
+    <div>
+      {confirmDelete&&<ConfirmModal title="Delete this booking?" message="The booking will be removed from the register. This can't be undone." onConfirm={del} onCancel={()=>setConfirmDelete(null)}/>}
+      <PageHead title="Bookings" meta={<><strong>{data.length}</strong> {data.length===1?"booking":"bookings"}, <strong>{money("$",allOwed)}</strong> still owed</>}>
+        <RegisterTools search={search} setSearch={setSearch} placeholder="Search passenger, booking, phone or city" owedOnly={owedOnly} setOwedOnly={setOwedOnly} onNew={openNew} newLabel="New booking" canCreate={can("create")}/>
+      </PageHead>
+
+      {filtered.length===0 ? (
+        <RegisterEmpty icon="booking" filtered={data.length>0} title="No bookings yet" body="Book a flight for a passenger and track the fare and payment here."
+          action={can("create")&&<button type="button" className="btn btn-primary" onClick={openNew}><Icon name="plus" size={16}/>New booking</button>}/>
+      ) : (
+        <div className="panel"><div className="table-wrap register"><table>
+          <thead><tr><th>Booking</th><th>Passenger</th><th>Route</th><th>Class</th><th>Departs</th><th className="r">Fare</th><th className="r">Taxes</th><th className="r">Total (USD)</th><th className="r">Paid</th><th className="r">Balance</th><th>Status</th><th className="r"><span className="sr-only">Actions</span></th></tr></thead>
+          <tbody>{filtered.map(r=>{const bal=calcBal(r.total,r.amountPaid);return(
+            <tr key={r.id}>
+              <td><TagId>{r.bookingId||"—"}</TagId></td>
+              <td><div className="who">{r.passengerName||"—"}</div><div className="who-sub">{r.phone}</div></td>
+              <td><Route from={r.from} to={r.to}/></td>
+              <td>{r.seatClass||"—"}</td>
+              <td className="date">{r.departureDate||"—"}{r.departureTime?` ${r.departureTime}`:""}</td>
+              <td className="r amt">{fmt(r.fare)}</td>
+              <td className="r amt">{fmt(r.taxes)}</td>
+              <td className="r amt" style={{fontWeight:600}}>{fmt(r.total)}</td>
+              <td className="r amt">{fmt(calcPaid(r.total,r.amountPaid))}</td>
+              <td className={`r amt ${bal>OWED_EPS?"owed":"settled"}`}>{bal>OWED_EPS?fmt(bal):"Paid"}</td>
+              <td><StatusPill status={r.status}/></td>
+              <td><RowActions label={`booking ${r.bookingId}`} onEdit={()=>openEdit(r)} onDelete={()=>setConfirmDelete(r.id)} can={can}/></td>
+            </tr>);})}</tbody>
+          <tfoot><tr><td colSpan={7}>Total{filtered.length!==data.length?` of ${filtered.length} shown`:""}</td><td className="r">{fmt(totalRev)}</td><td className="r">{fmt(totalPaid)}</td><td className="r" style={totalBal>OWED_EPS?{color:"var(--owed)"}:undefined}>{fmt(totalBal)}</td><td colSpan={2}/></tr></tfoot>
+        </table></div></div>
+      )}
+
+      {showForm&&(
+        <Drawer title={editing?`Edit booking ${form.bookingId||""}`:"New booking"} onClose={close}
+          footer={<><PaySummary cur="$" amount={form.total} amountPaid={form.amountPaid}/><span className="spacer"/><button type="button" className="btn btn-secondary" onClick={close}>Cancel</button><SaveButton saving={saving} label={editing?"Save changes":"Create booking"} form="booking-form"/></>}>
+          <form id="booking-form" onSubmit={submit} noValidate>
+            <ErrorSummary errors={errors}/>
+            <fieldset className="fieldset"><legend>Passenger</legend><div className="fields">
+              <Field id="b-id" label="Booking ID" hint={editing?undefined:"Confirmed when saved; it can change if someone else saves first"}><input {...ctl("b-id")} value={editing?form.bookingId||"":getNextBookingId()} readOnly/></Field>
+              <Field id="b-date" label="Booking date" required error={errors.bookingDate}><input {...ctl("b-date",errors.bookingDate)} type="date" {...f("bookingDate")}/></Field>
+              <Field id="b-name" label="Passenger name" required error={errors.passengerName}><input {...ctl("b-name",errors.passengerName)} autoComplete="off" {...f("passengerName")}/></Field>
+              <Field id="b-phone" label="Phone" error={errors.phone}><input {...ctl("b-phone",errors.phone)} type="tel" {...f("phone")}/></Field>
+              <Field id="b-passport" label="ID or passport number" span><input {...ctl("b-passport")} {...f("idPassport")}/></Field>
+            </div></fieldset>
+            <fieldset className="fieldset"><legend>Flight</legend><div className="fields">
+              <Field id="b-from" label="From" required error={errors.from}><input {...ctl("b-from",errors.from)} placeholder="Juba" {...f("from")}/></Field>
+              <Field id="b-to" label="To" required error={errors.to}><input {...ctl("b-to",errors.to)} {...f("to")}/></Field>
+              <Field id="b-flight" label="Flight number"><input {...ctl("b-flight")} {...f("flightNo")}/></Field>
+              <Field id="b-class" label="Seat class"><select {...ctl("b-class",null,"select")} {...f("seatClass")}>{["Economy","Business","First Class"].map(o=><option key={o}>{o}</option>)}</select></Field>
+              <Field id="b-depdate" label="Departure date" error={errors.departureDate}><input {...ctl("b-depdate",errors.departureDate)} type="date" {...f("departureDate")}/></Field>
+              <Field id="b-deptime" label="Departure time"><input {...ctl("b-deptime")} type="time" {...f("departureTime")}/></Field>
+              <Field id="b-kg" label="Luggage (kg)" error={errors.luggageKg}><input {...ctl("b-kg",errors.luggageKg)} type="number" min="0" inputMode="decimal" onKeyDown={blockSci} {...f("luggageKg")}/></Field>
+            </div></fieldset>
+            <fieldset className="fieldset"><legend>Fare and payment</legend><div className="fields">
+              <Field id="b-fare" label="Fare (USD)" required error={errors.fare}><input {...ctl("b-fare",errors.fare)} type="number" min="0" inputMode="decimal" onKeyDown={blockSci} {...f("fare")}/></Field>
+              <Field id="b-tax" label="Taxes (USD)" error={errors.taxes}><input {...ctl("b-tax",errors.taxes)} type="number" min="0" inputMode="decimal" onKeyDown={blockSci} {...f("taxes")}/></Field>
+              <Field id="b-total" label="Total (USD)" hint="Fare plus taxes"><input {...ctl("b-total")} value={fmt(form.total)} readOnly/></Field>
+              <Field id="b-paid" label="Amount paid (USD)" error={errors.amountPaid} hint="Leave blank if paid in full"><input {...ctl("b-paid",errors.amountPaid)} type="number" min="0" inputMode="decimal" onKeyDown={blockSci} {...f("amountPaid")}/></Field>
+              <Field id="b-status" label="Status" span><select {...ctl("b-status",null,"select")} {...f("status")}>{["Booked","Confirmed","Cancelled","Pending"].map(o=><option key={o}>{o}</option>)}</select></Field>
+            </div></fieldset>
+          </form>
+        </Drawer>
+      )}
+    </div>
+  );
+}
