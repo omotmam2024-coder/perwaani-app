@@ -4,50 +4,34 @@ Audit date: 21 December 2026. Scope: `src/App.jsx` and the Supabase REST calls i
 
 ## Needs action, in order of risk
 
-### 1. Saves, edits and deletes go to the database as "anonymous" (critical)
+### 1. Saves, edits and deletes go to the database as "anonymous" (critical: app fixed, database step pending)
 
-`sbHeaders()` in `src/App.jsx` sends the public anon key as the `Authorization` token for every insert, update and delete on `cargo`, `tickets` and `bookings`. Reads use the signed-in user's token; writes don't.
+The app used to send the public anon key as the login token on every insert, update and delete, so the database had to let **anyone** write. The anon key ships inside the JavaScript bundle. Anyone who opened the site could add, change or delete records without signing in.
 
-Saving works today, so the database must be letting the **anon** role write to these tables. The anon key ships inside the JavaScript bundle, so anyone who opens the site can read it. With it they can add, change or delete every record without signing in. The role checks in the app (`can()`) only hide buttons and stop nobody.
+**App (done):** every request now carries the signed-in user's token. If the database blocks a change, the app says so instead of reporting success.
 
-The fix has two parts, and they must go out together:
+**Database (to do):** run [`supabase/secure-writes.sql`](supabase/secure-writes.sql) in the Supabase SQL editor **after** the app update is live. The script:
+- Blocks everything for people who aren't signed in.
+- Enforces the app's roles in the database (admin, manager, staff, viewer).
+- Hides records from accounts with no `app_users` profile.
+- Stops admins demoting or removing themselves.
+- Refuses to run if there is no admin, so nobody gets locked out.
 
-1. **App:** in `sbHeaders()`, send the user's token instead of the anon key:
-   ```js
-   "Authorization": `Bearer ${getSession()?.token}`,
-   ```
-   This change was left out of the redesign on purpose. If the database only allows anon writes, switching first would break saving for everyone.
-2. **Database:** in the Supabase SQL editor, check what is allowed today:
-   ```sql
-   select tablename, policyname, roles, cmd, qual, with_check
-   from pg_policies
-   where schemaname = 'public' and tablename in ('cargo','tickets','bookings','app_users');
-   ```
-   Then replace any policy that grants `anon` (or `public`) INSERT, UPDATE or DELETE with role-aware policies for `authenticated`. For example:
-   ```sql
-   -- helper: the signed-in user's role from app_users
-   create or replace function public.app_role() returns text
-     language sql stable security definer set search_path = public as
-   $$ select role from app_users where auth_id = auth.uid() $$;
+Until the script runs, the hole is still open: the anon key can still write directly to the database.
 
-   alter table cargo enable row level security;
-   create policy cargo_read   on cargo for select to authenticated using (app_role() is not null);
-   create policy cargo_create on cargo for insert to authenticated with check (app_role() in ('admin','manager','staff'));
-   create policy cargo_edit   on cargo for update to authenticated using (app_role() in ('admin','manager'));
-   create policy cargo_delete on cargo for delete to authenticated using (app_role() = 'admin');
-   -- repeat for tickets and bookings
-   ```
-   Deploy the policies, then the app change, then test saving with a staff account and a viewer account.
+The script was tested against a local Postgres set up like Supabase, with 32 checks covering every role. It runs in one transaction, so nothing changes if any step fails.
+
+Note: if any other tool (a spreadsheet sync, an automation) writes to these tables with the anon key, it will stop working after the script. Give it its own login or use the service-role key on a server.
 
 ### 2. Anyone can create an account (high)
 
-Adding a user calls the public `/auth/v1/signup` endpoint, so sign-up has to stay open in Supabase. Anyone can create an account the same way. A new account gets no `app_users` row, so the app treats it as a viewer. Today that is harmless only if the RLS from item 1 refuses users without a role; until then a self-made account can read every record.
+Adding a user calls the public `/auth/v1/signup` endpoint, so sign-up has to stay open in Supabase. Anyone can create an account the same way. A new account gets no `app_users` row. Once `supabase/secure-writes.sql` has run, such an account sees nothing. Until then it can read every record.
 
 Fix: turn off public sign-ups in Supabase Auth and create users from an Edge Function that checks the caller is an admin and uses the service-role key (`auth.admin.createUser`).
 
-### 3. `app_users` changes rely only on the UI (high)
+### 3. `app_users` changes rely only on the UI (high: fixed by the same script)
 
-Changing roles and deleting users is protected only by hiding the Users page from non-admins. Add RLS on `app_users` so only admins can update or delete rows, and so nobody can change their own role.
+Changing roles and deleting users was protected only by hiding the Users page. `supabase/secure-writes.sql` limits these to admins, and no admin can change their own role or remove themselves.
 
 ### 4. Invoice numbers are counted per device (medium)
 

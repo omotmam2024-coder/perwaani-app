@@ -3,13 +3,41 @@ import { useState, useEffect, useCallback, useRef } from "react";
 const SUPABASE_URL = "https://gyxyivbxrheyoisermei.supabase.co";
 const SUPABASE_KEY = "eyJhbGciOiJIUzI1NiIsInR5cCI6IkpXVCJ9.eyJpc3MiOiJzdXBhYmFzZSIsInJlZiI6Imd5eHlpdmJ4cmhleW9pc2VybWVpIiwicm9sZSI6ImFub24iLCJpYXQiOjE3ODAwNTgxNzcsImV4cCI6MjA5NTYzNDE3N30.Tb_ExY6Uua2oVXwE_tl2GpI9phu1nS9RiZlYKOd5n1g";
 
-function sbHeaders() {
+// Every database request is made as the signed-in user, never with the anon key
+// alone, so the database's row-level security can enforce each user's role.
+// (The anon key is public: it ships inside this bundle.)
+const NOT_ALLOWED = "Your account isn't allowed to do this. Ask an administrator to check your role.";
+const NOT_CHANGED = "Nothing was changed. Your role may not allow it, or the record was already removed. Reload the page to see the latest records.";
+
+class SessionExpired extends Error {}
+function userToken() {
+  const token = getSession()?.token;
+  if (!token) { clearSession(); window.location.reload(); throw new SessionExpired("Signed out"); }
+  return token;
+}
+function sbHeaders(extra) {
   return {
     "Content-Type": "application/json",
     "apikey": SUPABASE_KEY,
-    "Authorization": `Bearer ${SUPABASE_KEY}`,
+    "Authorization": `Bearer ${userToken()}`,
+    ...extra,
   };
 }
+// Turn a failed response into a readable error; an expired session sends the user back to sign-in.
+async function sbFail(res) {
+  const text = await res.text();
+  if (text.includes("JWT expired") || text.includes("PGRST303")) { clearSession(); window.location.reload(); throw new SessionExpired("Session expired"); }
+  if (res.status === 401 || res.status === 403 || text.includes("42501") || text.includes("row-level security")) throw new Error(NOT_ALLOWED);
+  throw new Error(text);
+}
+// With row-level security, a blocked update or delete succeeds with zero rows. Treat that as a failure.
+async function changedRows(res) {
+  if (!res.ok) await sbFail(res);
+  const rows = await res.json();
+  if (Array.isArray(rows) && rows.length === 0) throw new Error(NOT_CHANGED);
+  return rows;
+}
+const byId = id => `id=eq.${encodeURIComponent(id)}`;
 
 const sb = {
   async select(table, search = "") {
@@ -22,30 +50,22 @@ const sb = {
       }[table] || [];
       if (cols.length) url += `&or=(${cols.map(c=>`${c}.ilike.*${encodeURIComponent(search)}*`).join(",")})`;
     }
-    // FIX BUG-10: don't fall back to anon key — force re-auth if token is missing
-    const token = getSession()?.token;
-    if (!token) { clearSession(); window.location.reload(); return []; }
-    const res = await fetch(url, { headers: { "Content-Type":"application/json", "apikey": SUPABASE_KEY, "Authorization": `Bearer ${token}` } });
-    if (!res.ok) {
-      const errText = await res.text();
-      if (errText.includes("JWT expired") || errText.includes("PGRST303")) { clearSession(); window.location.reload(); }
-      throw new Error(errText);
-    }
+    const res = await fetch(url, { headers: sbHeaders() });
+    if (!res.ok) await sbFail(res);
     return res.json();
   },
   async insert(table, row) {
-    const res = await fetch(`${SUPABASE_URL}/rest/v1/${table}`, { method:"POST", headers:{...sbHeaders(),"Prefer":"return=representation"}, body:JSON.stringify(row) });
-    if (!res.ok) { const e=await res.text(); if(e.includes("JWT expired")||e.includes("PGRST303")){clearSession();window.location.reload();} throw new Error(e); }
+    const res = await fetch(`${SUPABASE_URL}/rest/v1/${table}`, { method:"POST", headers:sbHeaders({ "Prefer":"return=representation" }), body:JSON.stringify(row) });
+    if (!res.ok) await sbFail(res);
     return res.json();
   },
   async update(table, id, row) {
-    const res = await fetch(`${SUPABASE_URL}/rest/v1/${table}?id=eq.${id}`, { method:"PATCH", headers:{...sbHeaders(),"Prefer":"return=representation"}, body:JSON.stringify(row) });
-    if (!res.ok) { const e=await res.text(); if(e.includes("JWT expired")||e.includes("PGRST303")){clearSession();window.location.reload();} throw new Error(e); }
-    return res.json();
+    const res = await fetch(`${SUPABASE_URL}/rest/v1/${table}?${byId(id)}`, { method:"PATCH", headers:sbHeaders({ "Prefer":"return=representation" }), body:JSON.stringify(row) });
+    return changedRows(res);
   },
   async remove(table, id) {
-    const res = await fetch(`${SUPABASE_URL}/rest/v1/${table}?id=eq.${id}`, { method:"DELETE", headers:sbHeaders() });
-    if (!res.ok) { const e=await res.text(); if(e.includes("JWT expired")||e.includes("PGRST303")){clearSession();window.location.reload();} throw new Error(e); }
+    const res = await fetch(`${SUPABASE_URL}/rest/v1/${table}?${byId(id)}`, { method:"DELETE", headers:sbHeaders({ "Prefer":"return=representation" }) });
+    return changedRows(res);
   },
 };
 
@@ -771,10 +791,10 @@ function UserManagement({ session, toast }) {
     try {
       const res = await fetch(`${SUPABASE_URL}/rest/v1/app_users?id=eq.${userId}`, {
         method: "PATCH",
-        headers: { "Content-Type":"application/json", ...authHeaders },
+        headers: { "Content-Type":"application/json", ...authHeaders, "Prefer":"return=representation" },
         body: JSON.stringify({ role: newRole }),
       });
-      if (!res.ok) throw new Error(await res.text());
+      await changedRows(res);
       setUsers(u => u.map(x => x.id===userId ? {...x, role:newRole} : x));
       toast(`Role changed to ${roleLabel(newRole)}`,"success");
     } catch(e) { toast("Couldn't change the role: "+e.message,"error"); }
@@ -784,8 +804,8 @@ function UserManagement({ session, toast }) {
     const u = confirmDelete;
     setConfirmDelete(null);
     try {
-      const res = await fetch(`${SUPABASE_URL}/rest/v1/app_users?id=eq.${u.id}`, { method: "DELETE", headers: authHeaders });
-      if (!res.ok) throw new Error(await res.text());
+      const res = await fetch(`${SUPABASE_URL}/rest/v1/app_users?id=eq.${u.id}`, { method: "DELETE", headers: { ...authHeaders, "Prefer":"return=representation" } });
+      await changedRows(res);
       toast("User removed","success");
       loadUsers();
     } catch(e) { toast("Couldn't remove the user: "+e.message,"error"); }
