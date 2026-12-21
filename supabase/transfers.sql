@@ -1,0 +1,124 @@
+-- ════════════════════════════════════════════════════════════════════
+-- Perwaani: money transfers
+--
+-- Run this ONCE in Supabase: Dashboard, then SQL Editor, then New query.
+-- Paste the whole file and press Run. It's safe to run again later;
+-- existing transfers are kept.
+--
+-- What it adds:
+--   * A "transfers" table for money sent between offices (Juba, Pochalla,
+--     Gambella, Pinyudo, Abobo, Dimma and others).
+--   * The same role rules as the other registers:
+--       admin    read, record, edit, delete
+--       manager  read, record, edit (cancel or refund)
+--       staff    read, record, pay out
+--       viewer   read
+--     People who aren't signed in get nothing.
+--   * pay_out_transfer(): the only way to mark a transfer as paid out.
+--     It checks the receiver's pickup code inside the database, so the
+--     check can't be skipped, and records which staff member paid it.
+--
+-- Runs in one transaction. If any step fails, nothing changes.
+-- ════════════════════════════════════════════════════════════════════
+
+begin;
+
+-- The signed-in user's role (same as in secure-writes.sql).
+create or replace function public.app_role() returns text
+  language sql stable security definer set search_path = public
+as $$ select role from public.app_users where auth_id = auth.uid() limit 1 $$;
+revoke all on function public.app_role() from public, anon;
+grant execute on function public.app_role() to authenticated;
+
+create table if not exists public.transfers (
+  id               text primary key,
+  ref              text not null unique,          -- TRF-0001
+  transfer_date    date,
+  sender_name      text,
+  sender_phone     text,
+  sender_office    text,
+  receiver_name    text,
+  receiver_phone   text,
+  receiver_office  text,
+  amount_sent      numeric not null default 0,
+  sent_currency    text not null default 'SSP',
+  fee              numeric not null default 0,
+  rate             numeric,                       -- sent currency per 1 payout currency
+  payout_amount    numeric not null default 0,
+  payout_currency  text not null default 'ETB',
+  amount_paid      numeric,                       -- what the sender has paid so far
+  pickup_code      text not null,
+  status           text not null default 'Waiting'
+                   check (status in ('Waiting', 'Paid out', 'Cancelled', 'Refunded')),
+  paid_out_at      timestamptz,
+  paid_out_by      text,
+  collector_name   text,
+  collector_id     text,
+  remarks          text,
+  created_at       timestamptz not null default now()
+);
+
+-- Access: nothing for visitors; roles for signed-in users.
+revoke all on public.transfers from anon;
+grant select, insert, update, delete on public.transfers to authenticated;
+alter table public.transfers enable row level security;
+
+drop policy if exists transfers_read   on public.transfers;
+drop policy if exists transfers_create on public.transfers;
+drop policy if exists transfers_edit   on public.transfers;
+drop policy if exists transfers_delete on public.transfers;
+
+create policy transfers_read on public.transfers for select to authenticated
+  using (public.app_role() is not null);
+create policy transfers_create on public.transfers for insert to authenticated
+  with check (public.app_role() in ('admin', 'manager', 'staff'));
+create policy transfers_edit on public.transfers for update to authenticated
+  using (public.app_role() in ('admin', 'manager'))
+  with check (public.app_role() in ('admin', 'manager'));
+create policy transfers_delete on public.transfers for delete to authenticated
+  using (public.app_role() = 'admin');
+
+-- Paying out. Staff can't edit transfers directly, so this function does the
+-- one change they're allowed: Waiting to Paid out, with the right code.
+create or replace function public.pay_out_transfer(
+  p_id text, p_code text, p_collector text, p_collector_id text
+) returns public.transfers
+  language plpgsql security definer set search_path = public
+as $$
+declare
+  t   public.transfers;
+  who text;
+begin
+  if coalesce(public.app_role(), '') not in ('admin', 'manager', 'staff') then
+    raise exception 'not allowed' using errcode = '42501';
+  end if;
+
+  select * into t from public.transfers where id = p_id for update;
+  if not found then
+    raise exception 'not found';
+  end if;
+  if t.status <> 'Waiting' then
+    raise exception 'already closed';
+  end if;
+  if t.pickup_code <> trim(coalesce(p_code, '')) then
+    raise exception 'wrong code';
+  end if;
+
+  select full_name into who from public.app_users where auth_id = auth.uid() limit 1;
+
+  update public.transfers
+     set status         = 'Paid out',
+         paid_out_at    = now(),
+         paid_out_by    = coalesce(who, 'unknown'),
+         collector_name = nullif(trim(coalesce(p_collector, '')), ''),
+         collector_id   = nullif(trim(coalesce(p_collector_id, '')), '')
+   where id = p_id
+  returning * into t;
+
+  return t;
+end $$;
+
+revoke all on function public.pay_out_transfer(text, text, text, text) from public, anon;
+grant execute on function public.pay_out_transfer(text, text, text, text) to authenticated;
+
+commit;
