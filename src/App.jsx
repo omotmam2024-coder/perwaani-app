@@ -744,6 +744,25 @@ const ROLES = [
 const ROLE_TONE = { admin:"owed", manager:"info", staff:"paid", viewer:"neutral" };
 const roleLabel = r => (ROLES.find(x => x.id === r) || ROLES[3]).label;
 
+// Adding and removing users goes through the admin-users Edge Function
+// (supabase/functions/admin-users), which checks the caller is an admin and
+// uses the service-role key on the server.
+const ADMIN_USERS_MISSING = "Adding and removing users needs the admin-users function. An administrator needs to deploy it: see supabase/functions/admin-users/README.md.";
+async function callAdminUsers(token, body) {
+  let res;
+  try {
+    res = await fetch(`${SUPABASE_URL}/functions/v1/admin-users`, {
+      method: "POST",
+      headers: { "Content-Type": "application/json", "apikey": SUPABASE_KEY, "Authorization": `Bearer ${token}` },
+      body: JSON.stringify(body),
+    });
+  } catch { throw new Error("Couldn't reach Supabase. Check your connection and try again."); }
+  const data = await res.json().catch(() => ({}));
+  if (res.status === 404 && !data.error) throw new Error(ADMIN_USERS_MISSING);
+  if (!res.ok) throw new Error(data.error || data.message || data.msg || `The request failed (${res.status}).`);
+  return data;
+}
+
 function UserManagement({ session, toast }) {
   const emptyUser = { email:"", full_name:"", password:"", role:"staff" };
   const [users, setUsers]       = useState([]);
@@ -787,46 +806,9 @@ function UserManagement({ session, toast }) {
     if (!validate()) return;
     setSaving(true);
     try {
-      // Step 1: create the auth account. The /signup response differs depending on
-      // whether "Confirm email" is on, so the new user's id is looked for in each shape.
-      const signUpRes = await fetch(`${SUPABASE_URL}/auth/v1/signup`, {
-        method: "POST",
-        headers: { "Content-Type":"application/json", "apikey": SUPABASE_KEY },
-        body: JSON.stringify({ email: form.email.trim(), password: form.password }),
-      });
-      const signUpData = await signUpRes.json();
-      if (!signUpRes.ok) {
-        throw new Error(signUpData.msg || signUpData.message || signUpData.error_description || signUpData.error || "Sign-up failed");
-      }
-      const newAuthId = signUpData.user?.id || signUpData.id || signUpData.identities?.[0]?.user_id;
-      if (!newAuthId) {
-        toast("The account is waiting for email confirmation. Turn off 'Confirm email' in Supabase Auth settings, or have the user confirm before they sign in.", "error");
-        setSaving(false);
-        return;
-      }
-
-      // Step 2: refuse duplicates (an unconfirmed earlier sign-up can leave one behind).
-      const checkRes = await fetch(`${SUPABASE_URL}/rest/v1/app_users?auth_id=eq.${newAuthId}&select=id`, { headers: authHeaders });
-      const existing = await checkRes.json();
-      if (Array.isArray(existing) && existing.length > 0) {
-        throw new Error("This email already has a profile. Change its role in the table instead.");
-      }
-
-      // Step 3: create the profile row that holds name and role.
-      const insertRes = await fetch(`${SUPABASE_URL}/rest/v1/app_users`, {
-        method: "POST",
-        headers: { "Content-Type": "application/json", ...authHeaders, "Prefer": "return=representation" },
-        body: JSON.stringify({ auth_id: newAuthId, email: form.email.trim(), full_name: form.full_name.trim(), role: form.role }),
-      });
-      if (!insertRes.ok) {
-        const errBody = await insertRes.json();
-        const message = errBody.message || errBody.msg || "";
-        if (message.includes("foreign key") || message.includes("app_users_auth_id_fkey")) {
-          throw new Error("The account exists but isn't active yet. In Supabase, open Authentication, then Settings, turn off 'Enable email confirmations', and try again.");
-        }
-        throw new Error(errBody.details || errBody.hint || message || "Couldn't save the user profile");
-      }
-
+      // The admin-users Edge Function creates the login and the profile on the
+      // server, so public sign-up can stay switched off in Supabase.
+      await callAdminUsers(session.token, { action: "create", email: form.email.trim(), full_name: form.full_name.trim(), password: form.password, role: form.role });
       toast(`${form.full_name.trim()} added. They can sign in now.`, "success");
       closeForm();
       loadUsers();
@@ -853,9 +835,9 @@ function UserManagement({ session, toast }) {
     const u = confirmDelete;
     setConfirmDelete(null);
     try {
-      const res = await fetch(`${SUPABASE_URL}/rest/v1/app_users?id=eq.${u.id}`, { method: "DELETE", headers: { ...authHeaders, "Prefer":"return=representation" } });
-      await changedRows(res);
-      toast("User removed","success");
+      // Removes the profile and the login itself, so they can't sign in at all
+      const out = await callAdminUsers(session.token, { action: "delete", id: u.id });
+      toast(out.warning || "User removed", out.warning ? "info" : "success");
       loadUsers();
     } catch(e) { toast("Couldn't remove the user: "+e.message,"error"); }
   };

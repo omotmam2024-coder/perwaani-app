@@ -10,10 +10,11 @@ Once the project is running again, in this order:
 
 1. Check that signing in works and the registers load.
 2. Run `supabase/secure-writes.sql` in the SQL editor (item 1 below), if it hasn't been run yet.
-3. Run `supabase/transfers.sql` (item 5a) so the Transfers page can be used.
-4. Run `supabase/ticket-booking-numbers.sql` (item 5). If it prints a NOTICE about duplicate numbers, fix those records and run it again.
-5. Run `supabase/invoices.sql` (item 4) so invoices can be created. If invoices were already printed this year, set the counter to the highest number used, as the script explains.
-6. Reload the app and record a test transfer, print its receipt, pay it out with the code, then delete it as an admin.
+3. Deploy the `admin-users` Edge Function, then switch off public sign-up (item 2). Steps: `supabase/functions/admin-users/README.md`.
+4. Run `supabase/transfers.sql` (item 5a) so the Transfers page can be used.
+5. Run `supabase/ticket-booking-numbers.sql` (item 5). If it prints a NOTICE about duplicate numbers, fix those records and run it again.
+6. Run `supabase/invoices.sql` (item 4) so invoices can be created. If invoices were already printed this year, set the counter to the highest number used, as the script explains.
+7. Reload the app and record a test transfer, print its receipt, pay it out with the code, then delete it as an admin.
 
 ## Needs action, in order of risk
 
@@ -36,11 +37,13 @@ The script was tested against a local Postgres set up like Supabase, with 32 che
 
 Note: if any other tool (a spreadsheet sync, an automation) writes to these tables with the anon key, it will stop working after the script. Give it its own login or use the service-role key on a server.
 
-### 2. Anyone can create an account (high)
+### 2. Anyone could create an account (high: app fixed, Supabase steps pending)
 
-Adding a user calls the public `/auth/v1/signup` endpoint, so sign-up has to stay open in Supabase. Anyone can create an account the same way. A new account gets no `app_users` row. Once `supabase/secure-writes.sql` has run, such an account sees nothing. Until then it can read every record.
+Adding a user called Supabase's public `/auth/v1/signup` endpoint with the public key, so sign-up had to stay open, and anyone could create an account the same way. Until `supabase/secure-writes.sql` has run, such an account can read every record. Removing a user also only deleted the profile: the login stayed and could still sign in.
 
-Fix: turn off public sign-ups in Supabase Auth and create users from an Edge Function that checks the caller is an admin and uses the service-role key (`auth.admin.createUser`).
+**App (done):** the Users page adds and removes users through the `admin-users` Edge Function ([`supabase/functions/admin-users`](supabase/functions/admin-users)). It checks the caller is an admin and uses the service-role key on the server. Adding creates the login and profile together (and undoes the login if the profile fails); removing deletes both. The app no longer calls the public sign-up endpoint. The function's rules have 10 tests.
+
+**Supabase (to do):** deploy the function, then turn off **Allow new users to sign up** in Authentication. Both steps are in the function's README. Until the function is deployed, adding or removing users shows a message saying so. Until sign-up is switched off, the hole stays open.
 
 ### 3. `app_users` changes rely only on the UI (high: fixed by the same script)
 
