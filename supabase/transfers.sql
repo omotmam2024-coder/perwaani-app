@@ -60,7 +60,16 @@ create table if not exists public.transfers (
 
 -- Access: nothing for visitors; roles for signed-in users.
 revoke all on public.transfers from anon;
-grant select, insert, update, delete on public.transfers to authenticated;
+-- Signed-in users can read every column except the pickup code. Staff and
+-- above get a code only through transfer_pickup_code() below, to reprint a
+-- receipt; viewers never see codes. The app always names the columns it reads.
+revoke all on public.transfers from authenticated;
+grant insert, update, delete on public.transfers to authenticated;
+grant select (id, ref, transfer_date, sender_name, sender_phone, sender_office,
+              receiver_name, receiver_phone, receiver_office, amount_sent, sent_currency,
+              fee, rate, payout_amount, payout_currency, amount_paid, status,
+              paid_out_at, paid_out_by, collector_name, collector_id, remarks, created_at)
+  on public.transfers to authenticated;
 alter table public.transfers enable row level security;
 
 drop policy if exists transfers_read   on public.transfers;
@@ -144,6 +153,38 @@ end $$;
 drop trigger if exists transfers_guard_payout on public.transfers;
 create trigger transfers_guard_payout before insert or update on public.transfers
   for each row execute function public.transfers_guard_payout();
+
+-- Paid-out and refunded transfers are the record of money handed over, so
+-- nobody can delete them, admins included. Waiting and cancelled transfers
+-- can still be deleted by an admin, for example one entered by mistake.
+create or replace function public.transfers_keep_records() returns trigger
+  language plpgsql set search_path = public
+as $$
+begin
+  if old.status in ('Paid out', 'Refunded') then
+    raise exception 'A % transfer cannot be deleted; it is kept as the record of the money.', lower(old.status);
+  end if;
+  return old;
+end $$;
+
+drop trigger if exists transfers_keep_records on public.transfers;
+create trigger transfers_keep_records before delete on public.transfers
+  for each row execute function public.transfers_keep_records();
+
+-- The pickup code for one transfer, for staff and above (to reprint a receipt).
+create or replace function public.transfer_pickup_code(p_id text) returns text
+  language plpgsql stable security definer set search_path = public
+as $$
+declare code text;
+begin
+  if coalesce(public.app_role(), '') not in ('admin', 'manager', 'staff') then
+    raise exception 'not allowed' using errcode = '42501';
+  end if;
+  select pickup_code into code from public.transfers where id = p_id;
+  return code;
+end $$;
+revoke all on function public.transfer_pickup_code(text) from public, anon;
+grant execute on function public.transfer_pickup_code(text) to authenticated;
 
 -- Paying out. Staff can't edit transfers directly, so this function does the
 -- one change they're allowed: Waiting to Paid out, with the right code.

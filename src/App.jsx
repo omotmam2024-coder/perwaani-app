@@ -2,6 +2,7 @@ import { useState, useEffect, useCallback, useRef } from "react";
 import {
   OFFICES, CURRENCIES, CURRENCY_NAMES, TRANSFER_STATUSES, statusLabel, calcPayout, nextTransferRef, makePickupCode,
   transferFromDB, transferToDB, totalDue, owedOf, paidByCustomer, summarizeTransfers,
+  TRANSFER_COLUMNS, isKeptRecord,
 } from "./transfers";
 
 const SUPABASE_URL = "https://gyxyivbxrheyoisermei.supabase.co";
@@ -52,9 +53,11 @@ const PAGE_SIZE = 1000;
 const searchTerm = q => q.replace(/[,()"\\*:]/g, " ").replace(/\s+/g, " ").trim();
 
 const sb = {
-  async select(table, search = "") {
+  // columns: which columns to read (default all). A table may hide some, as
+  // transfers hides the pickup code.
+  async select(table, search = "", columns = "") {
     // id breaks ties between rows saved in the same instant, so pages never overlap or skip
-    let url = `${SUPABASE_URL}/rest/v1/${table}?order=created_at.desc,id.desc`;
+    let url = `${SUPABASE_URL}/rest/v1/${table}?order=created_at.desc,id.desc${columns ? `&select=${columns}` : ""}`;
     search = searchTerm(search);
     if (search) {
       const cols = {
@@ -73,13 +76,13 @@ const sb = {
       if (page.length < PAGE_SIZE) return rows;
     }
   },
-  async insert(table, row) {
-    const res = await fetch(`${SUPABASE_URL}/rest/v1/${table}`, { method:"POST", headers:sbHeaders({ "Prefer":"return=representation" }), body:JSON.stringify(row) });
+  async insert(table, row, columns = "") {
+    const res = await fetch(`${SUPABASE_URL}/rest/v1/${table}${columns ? `?select=${columns}` : ""}`, { method:"POST", headers:sbHeaders({ "Prefer":"return=representation" }), body:JSON.stringify(row) });
     if (!res.ok) await sbFail(res);
     return res.json();
   },
-  async update(table, id, row) {
-    const res = await fetch(`${SUPABASE_URL}/rest/v1/${table}?${byId(id)}`, { method:"PATCH", headers:sbHeaders({ "Prefer":"return=representation" }), body:JSON.stringify(row) });
+  async update(table, id, row, columns = "") {
+    const res = await fetch(`${SUPABASE_URL}/rest/v1/${table}?${byId(id)}${columns ? `&select=${columns}` : ""}`, { method:"PATCH", headers:sbHeaders({ "Prefer":"return=representation" }), body:JSON.stringify(row) });
     return changedRows(res);
   },
   // Call a database function (POST /rpc/<fn>) as the signed-in user.
@@ -89,7 +92,9 @@ const sb = {
     return res.json();
   },
   async remove(table, id) {
-    const res = await fetch(`${SUPABASE_URL}/rest/v1/${table}?${byId(id)}`, { method:"DELETE", headers:sbHeaders({ "Prefer":"return=representation" }) });
+    // Only the id comes back: enough to confirm a row was removed, and readable
+    // on every table.
+    const res = await fetch(`${SUPABASE_URL}/rest/v1/${table}?${byId(id)}&select=id`, { method:"DELETE", headers:sbHeaders({ "Prefer":"return=representation" }) });
     return changedRows(res);
   },
 };
@@ -384,9 +389,21 @@ body{font-family:"Archivo",Arial,sans-serif;background:#fff;color:#16204a;paddin
 // The logo in printed pages: an absolute address, because the print window starts empty.
 const printLogoUrl = () => `${window.location.origin}${process.env.PUBLIC_URL || ""}/logo.png`;
 
-function printInNewWindow(html) {
+// content may be HTML or a promise of HTML (for a receipt that needs data
+// fetched first). The window opens straight away so pop-up blockers allow it.
+// Returns a promise that rejects if the content couldn't be prepared.
+function printInNewWindow(content) {
   const win = window.open("","_blank","width=900,height=700");
-  if (!win) { alert("Allow pop-ups for this site to print."); return; }
+  if (!win) { alert("Allow pop-ups for this site to print."); return Promise.resolve(); }
+  if (typeof content === "string") { writeAndPrint(win, content); return Promise.resolve(); }
+  win.document.write(`<!DOCTYPE html><title>Perwaani</title><p style="font:15px sans-serif;padding:24px">Preparing the receipt…</p>`);
+  return Promise.resolve(content).then(
+    html => writeAndPrint(win, html),
+    err => { win.close(); throw err; },
+  );
+}
+
+function writeAndPrint(win, html) {
   win.document.open();
   win.document.write(`<!DOCTYPE html><html><head><meta charset="utf-8"/><title>Perwaani</title><link rel="stylesheet" href="${FONT_HREF}"><style>${PRINT_STYLES}</style></head><body>${html}</body></html>`);
   win.document.close();
@@ -936,7 +953,7 @@ function GlobalSearch({ onNavigate }) {
     const searchTable=(table,mapper)=>{
       const cols={cargo:["sender_name","receiver_name"],tickets:["passenger_name"],bookings:["passenger_name"],transfers:["sender_name","receiver_name"]}[table];
       const filter=cols.map(c=>`${c}.ilike.*${encodeURIComponent(q)}*`).join(",");
-      const url=`${SUPABASE_URL}/rest/v1/${table}?order=created_at.desc&or=(${filter})`;
+      const url=`${SUPABASE_URL}/rest/v1/${table}?order=created_at.desc&or=(${filter})${table==="transfers"?`&select=${TRANSFER_COLUMNS}`:""}`;
       const headers={"Content-Type":"application/json","apikey":SUPABASE_KEY,"Authorization":`Bearer ${token}`};
       return fetch(url,{headers}).then(r=>r.ok?r.json():[]).then(d=>Array.isArray(d)?d.map(mapper):[]).catch(()=>[]);
     };
@@ -1705,7 +1722,7 @@ function Transfers({ data, setData, toast, can, missing }) {
     try{
       if(editing){
         const row={...form,id:editing};
-        await sb.update("transfers",editing,transferToDB(row));
+        await sb.update("transfers",editing,transferToDB(row),TRANSFER_COLUMNS);
         setData(d=>d.map(r=>r.id===editing?row:r));
         toast(`Transfer ${row.ref} updated`,"success");
         close();
@@ -1713,9 +1730,10 @@ function Transfers({ data, setData, toast, can, missing }) {
         const draft={...form,id:uid("TRF"),ref:nextTransferRef(data),pickupCode:makePickupCode(),status:"Waiting"};
         // The database replaces the reference with the next one from its own
         // counter (supabase/transfers.sql); use the transfer exactly as saved.
-        const saved=await sb.insert("transfers",transferToDB(draft));
+        const saved=await sb.insert("transfers",transferToDB(draft),TRANSFER_COLUMNS);
         const savedRow=Array.isArray(saved)?saved[0]:saved;
-        const row=savedRow?transferFromDB(savedRow):draft;
+        // the code isn't read back (it's hidden), so keep the one just saved
+        const row=savedRow?{...transferFromDB(savedRow),pickupCode:draft.pickupCode}:draft;
         setData(d=>[row,...d]);
         close();setForm(emptyForm);
         setJustSaved(row);
@@ -1734,6 +1752,11 @@ function Transfers({ data, setData, toast, can, missing }) {
       toast("Transfer deleted","success");
     }catch(e){toast("Couldn't delete: "+e.message,"error");}
   };
+  // Pickup codes aren't loaded with the register; fetch this one to print it
+  const reprint=r=>printInNewWindow(
+    r.pickupCode ? buildTransferReceiptHTML(r)
+      : sb.rpc("transfer_pickup_code",{p_id:r.id}).then(code=>buildTransferReceiptHTML({...r,pickupCode:code}))
+  ).catch(e=>toast("Couldn't print the receipt: "+e.message,"error"));
   const openNew=()=>{setForm(emptyForm);setEditing(null);setErrors({});setShowForm(true);};
   const openEdit=r=>{setForm({...r,rate:r.rate??""});setEditing(r.id);setErrors({});setShowForm(true);};
 
@@ -1788,9 +1811,9 @@ function Transfers({ data, setData, toast, can, missing }) {
               <td><TransferStatus status={r.status}/></td>
               <td><div className="row-actions">
                 {r.status==="Waiting"&&<button type="button" className="btn btn-secondary btn-sm" onClick={()=>setPayingOut(r)} disabled={!can("payout")} aria-label={`Pay out ${r.ref}`}>Pay out</button>}
-                <button type="button" className="icon-btn" onClick={()=>printInNewWindow(buildTransferReceiptHTML(r))} aria-label={`Print receipt for ${r.ref}`} title="Print receipt"><Icon name="print" size={16}/></button>
+                <button type="button" className="icon-btn" onClick={()=>reprint(r)} disabled={!can("payout")} aria-label={`Print receipt for ${r.ref}`} title={can("payout")?"Print receipt":"Your role can't print receipts"}><Icon name="print" size={16}/></button>
                 <button type="button" className="icon-btn" onClick={()=>openEdit(r)} disabled={!can("edit")} aria-label={`Edit ${r.ref}`} title="Edit"><Icon name="edit" size={16}/></button>
-                <button type="button" className="icon-btn danger" onClick={()=>setConfirmDelete(r.id)} disabled={!can("delete")} aria-label={`Delete ${r.ref}`} title="Delete"><Icon name="trash" size={16}/></button>
+                <button type="button" className="icon-btn danger" onClick={()=>setConfirmDelete(r.id)} disabled={!can("delete")||isKeptRecord(r)} aria-label={`Delete ${r.ref}`} title={isKeptRecord(r)?`A ${r.status.toLowerCase()} transfer is kept as the record of the money`:"Delete"}><Icon name="trash" size={16}/></button>
               </div></td>
             </tr>);})}</tbody>
           <tfoot><tr><td colSpan={7} style={{fontWeight:500,whiteSpace:"normal"}}>
@@ -2134,7 +2157,7 @@ export default function App() {
       sb.select("bookings").then(r=>r.map(fromDB.bookings)),
       // Transfers are loaded on their own: until supabase/transfers.sql has been
       // run the table doesn't exist, and that mustn't stop the rest of the app.
-      sb.select("transfers").then(r=>({ rows:r.map(transferFromDB) }), e=>({ error:e })),
+      sb.select("transfers","",TRANSFER_COLUMNS).then(r=>({ rows:r.map(transferFromDB) }), e=>({ error:e })),
     ]).then(([c,t,b,tr])=>{
       setCargo(c);setTickets(t);setBookings(b);
       if (tr.rows) { setTransfers(tr.rows); setTransfersMissing(false); }

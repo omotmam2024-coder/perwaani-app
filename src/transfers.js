@@ -45,6 +45,19 @@ const paidOf = t => (t.amountPaid === "" || t.amountPaid == null ? totalDue(t) :
 export const owedOf = t => (CLOSED.has(t.status) ? 0 : Math.max(0, totalDue(t) - paidOf(t)));
 export const paidByCustomer = paidOf;
 
+// Columns the app reads. The pickup code is left out: the database only lets
+// staff and above fetch it one transfer at a time (transfer_pickup_code), so
+// viewers never see codes.
+export const TRANSFER_COLUMNS = [
+  "id", "ref", "transfer_date", "sender_name", "sender_phone", "sender_office",
+  "receiver_name", "receiver_phone", "receiver_office", "amount_sent", "sent_currency",
+  "fee", "rate", "payout_amount", "payout_currency", "amount_paid", "status",
+  "paid_out_at", "paid_out_by", "collector_name", "collector_id", "remarks", "created_at",
+].join(",");
+
+// Paid-out and refunded transfers are kept as the record of the money
+export const isKeptRecord = t => t.status === "Paid out" || t.status === "Refunded";
+
 export const transferFromDB = r => ({
   id: r.id, ref: r.ref, date: r.transfer_date,
   senderName: r.sender_name, senderPhone: r.sender_phone, senderOffice: r.sender_office,
