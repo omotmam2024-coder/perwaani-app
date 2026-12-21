@@ -78,6 +78,41 @@ create policy transfers_edit on public.transfers for update to authenticated
 create policy transfers_delete on public.transfers for delete to authenticated
   using (public.app_role() = 'admin');
 
+-- The payout record can only be written by pay_out_transfer() below. This stops
+-- anyone, managers and admins included, from marking a transfer paid without
+-- the pickup code, reopening a paid transfer (so it could be paid twice), or
+-- changing who collected it. Remarks on a paid transfer can still be edited.
+create or replace function public.transfers_guard_payout() returns trigger
+  language plpgsql set search_path = public
+as $$
+begin
+  if coalesce(current_setting('perwaani.paying_out', true), '') = 'on' then
+    return new;  -- the change comes from pay_out_transfer()
+  end if;
+  if tg_op = 'INSERT' then
+    if new.status = 'Paid out' or new.paid_out_at is not null or new.paid_out_by is not null
+       or new.collector_name is not null or new.collector_id is not null then
+      raise exception 'A new transfer cannot start as paid out. Use Pay out (payout check).';
+    end if;
+    return new;
+  end if;
+  if old.status = 'Paid out' and new.status <> 'Paid out' then
+    raise exception 'A paid-out transfer cannot be reopened (payout check).';
+  end if;
+  if old.status <> 'Paid out' and new.status = 'Paid out' then
+    raise exception 'Use Pay out with the pickup code to mark a transfer paid out (payout check).';
+  end if;
+  if (new.paid_out_at, new.paid_out_by, new.collector_name, new.collector_id)
+     is distinct from (old.paid_out_at, old.paid_out_by, old.collector_name, old.collector_id) then
+    raise exception 'The payout record cannot be edited (payout check).';
+  end if;
+  return new;
+end $$;
+
+drop trigger if exists transfers_guard_payout on public.transfers;
+create trigger transfers_guard_payout before insert or update on public.transfers
+  for each row execute function public.transfers_guard_payout();
+
 -- Paying out. Staff can't edit transfers directly, so this function does the
 -- one change they're allowed: Waiting to Paid out, with the right code.
 create or replace function public.pay_out_transfer(
@@ -106,6 +141,8 @@ begin
 
   select full_name into who from public.app_users where auth_id = auth.uid() limit 1;
 
+  -- lets the guard trigger accept this one change (reset when the transaction ends)
+  perform set_config('perwaani.paying_out', 'on', true);
   update public.transfers
      set status         = 'Paid out',
          paid_out_at    = now(),

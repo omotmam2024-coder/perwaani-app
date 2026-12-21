@@ -1,6 +1,6 @@
 # Perwaani app audit
 
-Audit date: 21 December 2026. Scope: `src/App.jsx` and the Supabase REST calls it makes. The database itself was not inspected: the Supabase project the app uses (`gyxyivbxrheyoisermei`) isn't in the Supabase account connected during the audit.
+Audit date: 21 December 2026, with a final pass the same day after the money transfers service was added. Scope: `src/App.jsx`, `src/transfers.js`, the SQL scripts in `supabase/`, and the Supabase REST calls the app makes. The database itself was not inspected: the Supabase project the app uses (`gyxyivbxrheyoisermei`) isn't in the Supabase account connected during the audit.
 
 ## Current status: the database is paused (21 December 2026)
 
@@ -58,23 +58,41 @@ The Transfers page needs the `transfers` table. Until an administrator runs [`su
 
 - creates the table, with a unique `TRF-` reference and an allowed list of statuses;
 - applies the same roles as the other registers: everyone signed in can read, staff can record, managers can cancel or refund, and only admins can delete. Visitors who aren't signed in get nothing;
-- adds `pay_out_transfer()`, the only way to mark a transfer paid out. It checks the 6-digit pickup code inside the database and records who paid it out. Staff can't change a transfer any other way.
+- adds `pay_out_transfer()`, the only way to mark a transfer paid out. It checks the 6-digit pickup code inside the database and records who paid it out. Staff can't change a transfer any other way;
+- guards the payout record with a trigger: nobody, admins included, can mark a transfer paid out without the code, reopen a paid transfer (so it can't be paid twice), or change who collected it. Remarks can still be edited.
+
+The script was tested against a local Postgres set up like Supabase, with 31 checks.
 
 Two limits to know about:
 
 - Like ticket numbers (item 5), the `TRF-` reference comes from the records already loaded. Two clerks saving at the same moment get the same number; the database refuses the second, and the app asks that clerk to save again.
+- Admins can delete any transfer, paid out or not, and the record is gone. If you need a permanent history, change delete to "mark as removed" instead.
 - Anyone who can read transfers can see the pickup codes, viewers included. The code proves the receiver has the receipt; staff still check an ID at payout. To hide codes from viewers, move the code to a table only staff can read.
 
 ### 6. The session token is stored in localStorage (low)
 
 Any script running on the page can read it. That is why the print-window XSS below mattered. Supabase's own client does the same, so this is an accepted trade-off for a single-page app. Keep third-party scripts off the site.
 
+### 6a. Build tools have known vulnerabilities (low)
+
+`npm audit` reports issues in `react-scripts` and the packages it uses (the development server, bundler and test runner). They run on the build machine only; the site people download contains React and the app's own code, so the live site isn't exposed. `react-scripts` is no longer maintained, so these won't be fixed upstream. When the app is next reorganised (item 7), move it to Vite, which also removes these warnings. `react-scripts` and the testing libraries are listed under `dependencies`; they belong in `devDependencies`.
+
 ### 7. The whole app is one file (maintenance)
 
 `src/App.jsx` holds the data layer, validation, printing and every screen. A split that keeps changes small:
 `lib/supabase.js` (sb, auth, session), `lib/format.js` (fmt, money, calc*), `lib/validate.js` (V), `print/` (builders and styles), `components/` (Drawer, Field, Route, TagId…), and one file per page.
 
-## Fixed in this change
+## Fixed in the final audit
+
+| Problem | Fix |
+|---|---|
+| Registers stopped at 1,000 records. Supabase answers at most 1,000 rows per request; the paging fix was on the `audit-fixes` branch and never reached `main`, so larger registers, and the dashboard and report totals built from them, were silently cut short | Registers are read in pages of 1,000 until everything has loaded, ordered by date and then id so no record is skipped or repeated. Checked with 2,500 records. |
+| A manager or admin could mark a transfer "Paid out" by editing it, without the pickup code, or reopen a paid transfer so it could be paid again | A database trigger in `supabase/transfers.sql` only lets `pay_out_transfer()` change the payout. |
+| Pickup codes used `Math.random()`, which can be predicted from earlier values | Codes come from the browser's secure random generator (`crypto.getRandomValues`). |
+| A comma, bracket or quote in a search broke the query, so nothing was found | Those characters are removed from the search before it is sent. |
+| When the database refused something, the app showed its raw technical reply | The app shows the database's message, for example "Use Pay out with the pickup code…". |
+
+## Fixed in the first audit
 
 | Problem | Fix |
 |---|---|

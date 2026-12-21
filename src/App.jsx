@@ -32,7 +32,10 @@ async function sbFail(res) {
   const text = await res.text();
   if (text.includes("JWT expired") || text.includes("PGRST303")) { clearSession(); window.location.reload(); throw new SessionExpired("Session expired"); }
   if (res.status === 401 || res.status === 403 || text.includes("42501") || text.includes("row-level security")) throw new Error(NOT_ALLOWED);
-  throw new Error(text);
+  // PostgREST replies with JSON ({ code, message, details }); show the message, not the raw reply
+  let message = text;
+  try { const body = JSON.parse(text); message = [body.message, body.details].filter(Boolean).join(" ") || text; } catch { /* not JSON */ }
+  throw new Error(message);
 }
 // With row-level security, a blocked update or delete succeeds with zero rows. Treat that as a failure.
 async function changedRows(res) {
@@ -42,10 +45,17 @@ async function changedRows(res) {
   return rows;
 }
 const byId = id => `id=eq.${encodeURIComponent(id)}`;
+// PostgREST answers at most 1000 rows per request; registers are read page by page.
+const PAGE_SIZE = 1000;
+// Characters that have a meaning inside a PostgREST or=(...) filter. A search for
+// "Deng, Juba" would otherwise break the query and find nothing.
+const searchTerm = q => q.replace(/[,()"\\*:]/g, " ").replace(/\s+/g, " ").trim();
 
 const sb = {
   async select(table, search = "") {
-    let url = `${SUPABASE_URL}/rest/v1/${table}?order=created_at.desc`;
+    // id breaks ties between rows saved in the same instant, so pages never overlap or skip
+    let url = `${SUPABASE_URL}/rest/v1/${table}?order=created_at.desc,id.desc`;
+    search = searchTerm(search);
     if (search) {
       const cols = {
         cargo:    ["sender_name","receiver_name"],
@@ -54,9 +64,14 @@ const sb = {
       }[table] || [];
       if (cols.length) url += `&or=(${cols.map(c=>`${c}.ilike.*${encodeURIComponent(search)}*`).join(",")})`;
     }
-    const res = await fetch(url, { headers: sbHeaders() });
-    if (!res.ok) await sbFail(res);
-    return res.json();
+    const rows = [];
+    for (let from = 0; ; from += PAGE_SIZE) {
+      const res = await fetch(url, { headers: sbHeaders({ "Range-Unit":"items", "Range":`${from}-${from + PAGE_SIZE - 1}` }) });
+      if (!res.ok) await sbFail(res);
+      const page = await res.json();
+      rows.push(...page);
+      if (page.length < PAGE_SIZE) return rows;
+    }
   },
   async insert(table, row) {
     const res = await fetch(`${SUPABASE_URL}/rest/v1/${table}`, { method:"POST", headers:sbHeaders({ "Prefer":"return=representation" }), body:JSON.stringify(row) });
@@ -945,7 +960,8 @@ function GlobalSearch({ onNavigate }) {
     const token=getSession()?.token;
     if(!token) return;
     setLoading(true);
-    const q=dq.trim();
+    const q=searchTerm(dq);
+    if(!q){setResults(null);setOpen(false);setLoading(false);return;}
     const searchTable=(table,mapper)=>{
       const cols={cargo:["sender_name","receiver_name"],tickets:["passenger_name"],bookings:["passenger_name"],transfers:["sender_name","receiver_name"]}[table];
       const filter=cols.map(c=>`${c}.ilike.*${encodeURIComponent(q)}*`).join(",");

@@ -29,7 +29,14 @@ export function nextTransferRef(rows) {
   return `TRF-${String(max + 1).padStart(4, "0")}`;
 }
 
-export function makePickupCode(rand = Math.random) {
+// Pickup codes come from the browser's secure random generator, so one code
+// can't be used to guess the next.
+const secureRandom = () => {
+  const c = typeof crypto !== "undefined" ? crypto : undefined;
+  return c?.getRandomValues ? c.getRandomValues(new Uint32Array(1))[0] / 4294967296 : Math.random();
+};
+
+export function makePickupCode(rand = secureRandom) {
   return String(Math.min(999999, Math.floor(rand() * 1000000))).padStart(6, "0");
 }
 
