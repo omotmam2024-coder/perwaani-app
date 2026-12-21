@@ -545,6 +545,7 @@ button.gsearch-end:hover { color: var(--ink); background: var(--surface-2); }
 .cur-list li { display: flex; justify-content: space-between; align-items: baseline; gap: 12px; font-size: 13px; }
 .cur-list-amt { font-weight: 700; font-variant-numeric: tabular-nums; white-space: nowrap; }
 .cur-list-amt.owed { color: var(--owed); }
+.tr-people .who, .tr-people .who-sub { max-width: 180px; overflow: hidden; text-overflow: ellipsis; }
 .foot-fig { margin-left: 20px; color: var(--ink-2); white-space: nowrap; }
 .foot-fig b { color: var(--ink); }
 

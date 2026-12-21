@@ -1724,12 +1724,11 @@ function Transfers({ data, setData, toast, can, missing }) {
           action={can("create")&&<button type="button" className="btn btn-primary" onClick={openNew}><Icon name="plus" size={16}/>Send money</button>}/>
       ):(
         <div className="panel"><div className="table-wrap register"><table>
-          <thead><tr><th>Reference</th><th>Sender</th><th>Receiver</th><th>Route</th><th className="r">Sent</th><th className="r">To pay out</th><th>Status</th><th className="r"><span className="sr-only">Actions</span></th></tr></thead>
+          <thead><tr><th>Reference</th><th>Sender and receiver</th><th>Route</th><th className="r">Sent</th><th className="r">To pay out</th><th>Status</th><th className="r"><span className="sr-only">Actions</span></th></tr></thead>
           <tbody>{filtered.map(r=>{const owed=owedOf(r);return(
             <tr key={r.id}>
               <td><TagId>{r.ref}</TagId><div className="who-sub" style={{marginTop:4}}>{r.date||""}</div></td>
-              <td><div className="who">{r.senderName||"—"}</div><div className="who-sub">{r.senderPhone}</div></td>
-              <td><div className="who">{r.receiverName||"—"}</div><div className="who-sub">{r.receiverPhone}</div></td>
+              <td className="tr-people"><div className="who" title={r.senderName}>{r.senderName||"—"}</div><div className="who-sub" title={r.receiverName}>to {r.receiverName||"—"}</div></td>
               <td><Route from={r.senderOffice} to={r.receiverOffice} icon="transfer"/></td>
               <td className="r amt">{money(r.sentCurrency,r.amountSent)}<div className="who-sub">fee {fmt(r.fee)}</div>{owed>OWED_EPS&&<div className="who-sub" style={{color:"var(--owed)",fontWeight:600}}>owes {fmt(owed)}</div>}</td>
               <td className="r amt" style={{fontWeight:600}}>{money(r.payoutCurrency,r.payoutAmount)}</td>
@@ -1741,7 +1740,7 @@ function Transfers({ data, setData, toast, can, missing }) {
                 <button type="button" className="icon-btn danger" onClick={()=>setConfirmDelete(r.id)} disabled={!can("delete")} aria-label={`Delete ${r.ref}`} title="Delete"><Icon name="trash" size={16}/></button>
               </div></td>
             </tr>);})}</tbody>
-          <tfoot><tr><td colSpan={8} style={{fontWeight:500,whiteSpace:"normal"}}>
+          <tfoot><tr><td colSpan={7} style={{fontWeight:500,whiteSpace:"normal"}}>
             <span style={{fontWeight:700}}>Total{filtered.length!==data.length?` of ${filtered.length} shown`:""}</span>
             <span className="foot-fig">Sent <b>{perCurrency(filtered,r=>r.sentCurrency,r=>r.amountSent)}</b></span>
             <span className="foot-fig">Fees <b>{perCurrency(filtered,r=>r.sentCurrency,r=>r.fee)}</b></span>
