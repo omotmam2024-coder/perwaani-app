@@ -1,6 +1,12 @@
 # Perwaani app audit
 
-Audit date: 21 December 2026, with a final pass the same day after the money transfers service was added. Scope: `src/App.jsx`, `src/transfers.js`, the SQL scripts in `supabase/`, and the Supabase REST calls the app makes. The database itself was not inspected: the Supabase project the app uses (`gyxyivbxrheyoisermei`) isn't in the Supabase account connected during the audit.
+Audit date: 21 December 2026, with a final pass the same day after the money transfers service was added. Scope: the app's code in `src/`, the `admin-users` Edge Function, the SQL scripts in `supabase/`, and the Supabase REST calls the app makes. The database itself was not inspected: the Supabase project the app uses (`gyxyivbxrheyoisermei`) isn't in the Supabase account connected during the audit.
+
+## Where the audit stands
+
+- **App: done.** Every fix that can be made in the app's code is made and live on Vercel.
+- **Database: steps pending.** Items 1 to 5a only take full effect once their scripts run and the `admin-users` function is deployed. Until then, anyone can still write to the database with the public key (item 1) and anyone can still create an account (item 2). The checklist below lists the steps in order.
+- **Not yet checked: the live database.** The scripts were tested against a local Postgres set up like Supabase, not against this project. Its actual tables, access rules and any other tools writing to it haven't been seen. See "To finish the audit" at the end.
 
 ## Current status: the database is paused (21 December 2026)
 
@@ -78,7 +84,7 @@ The Transfers page needs the `transfers` table. Until an administrator runs [`su
 
 The script was tested against a local Postgres set up like Supabase, with 44 checks.
 
-Two limits to know about:
+Three things to know:
 
 - References used to come from the transfers already loaded, so two clerks saving at the same moment picked the same one. The script now gives each new transfer its `TRF-` reference from a database counter, ignores the one the app sends, and keeps it fixed after that, the same as tickets and bookings (item 5). A save the database refuses still uses up its number, so references can occasionally skip a number; they never repeat.
 - Paid-out and refunded transfers can't be deleted, admins included: they are the record of money handed over. Waiting and cancelled transfers can still be deleted by an admin, for example one entered by mistake.
@@ -88,13 +94,13 @@ Two limits to know about:
 
 Any script running on the page can read it. That is why the print-window XSS below mattered. Supabase's own client does the same, so this is an accepted trade-off for a single-page app. Keep third-party scripts off the site.
 
-### 6a. Build tools had known vulnerabilities (fixed on `refactor/vite-split`)
+## Fixed after the final audit
 
-`npm audit` reported issues in `react-scripts`, which is no longer maintained. The app now builds with Vite and tests with Vitest, and `npm audit` reports 0 vulnerabilities. Testing libraries moved to `devDependencies`. Build output still goes to `build/`; `vercel.json` tells Vercel to build with Vite.
-
-### 7. The whole app was one file (fixed on `refactor/vite-split`)
-
-`src/App.jsx` (2,265 lines) is split, unchanged, into `lib/` (Supabase access, formatting, records, validation, hooks, transfers), `print/` (invoice, ticket and receipt), `components/` (shared UI and global search) and `pages/` (one file per screen). `App.jsx` is now the shell and navigation.
+| Problem | Fix |
+|---|---|
+| `npm audit` reported vulnerabilities in `react-scripts`, which is no longer maintained | The app builds with Vite and tests with Vitest; `npm audit` reports 0 vulnerabilities. Testing libraries moved to `devDependencies`. Build output still goes to `build/`, and `vercel.json` tells Vercel to build with Vite. |
+| The whole app was one 2,265-line file, `src/App.jsx` | Split, unchanged, into `lib/` (Supabase access, formatting, records, validation, hooks, transfers), `print/` (invoice, ticket and receipt), `components/` (shared UI and global search) and `pages/` (one file per screen). `App.jsx` is now the shell and navigation. |
+| Viewers could read every transfer's pickup code, and admins could delete paid-out transfers | Covered by `supabase/transfers.sql` (item 5a): codes are hidden from the register and viewers, and paid-out and refunded transfers can't be deleted. |
 
 ## Fixed in the final audit
 
@@ -123,3 +129,11 @@ Any script running on the page can read it. That is why the print-window XSS bel
 | Navigation was built from `<div>`s, labels weren't tied to inputs, icon buttons had no names, dialogs ignored Esc and lost focus | Nav uses buttons with `aria-current`. Every input has a linked label. Icon buttons have `aria-label`s. Dialogs trap focus, close on Esc and return focus to the opener. Focus rings are visible. Reduced-motion settings are respected. |
 | A token refresh reloaded every table | Data loads once per signed-in user. |
 | `.alert` class used but never defined, unused `App.css`, and a test that looked for "learn react" | Removed or replaced. `npm test` checks the sign-in screen. |
+
+## To finish the audit
+
+Once Supabase is running again:
+
+1. Work through the checklist at the top.
+2. Review the live database: its tables, access rules (RLS policies), Edge Functions and Authentication settings, to confirm they match what the scripts set up and that nothing else writes to the tables. This needs read access to the project.
+3. Test the live site end to end with one account per role (admin, manager, staff, viewer): cargo, tickets, bookings, a transfer from saving to payout, an invoice, and adding and removing a user.
