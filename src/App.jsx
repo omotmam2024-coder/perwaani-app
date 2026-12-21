@@ -172,6 +172,8 @@ async function saveWithPaid(method,table,id,payload,toast){
   try{return method==="insert"?await sb.insert(table,payload):await sb.update(table,id,payload);}
   catch(e){if(String(e.message||"").includes("amount_paid")){const {amount_paid,...rest}=payload;if(toast)toast("Saved — run the amount_paid migration to store partial payments","info");return method==="insert"?await sb.insert(table,rest):await sb.update(table,id,rest);}throw e;}
 }
+// A value from the row the database returned after an insert (return=representation)
+const savedField = (saved, col) => { const r = Array.isArray(saved) ? saved[0] : saved; return r && r[col] != null ? r[col] : null; };
 const today = () => new Date().toISOString().slice(0,10);
 // FIX BUG-04: uid() is now the canonical ID generator for all records
 const uid   = p  => `${p}-${Date.now()}-${Math.floor(Math.random()*1000)}`;
@@ -1313,9 +1315,12 @@ function Ticketing({ data, setData, toast, can }) {
         setData(d=>d.map(r=>r.id===editing?row:r));
         toast(`Ticket #${row.ticketNo} updated`,"success");
       } else {
-        await saveWithPaid("insert","tickets",null,toDB.tickets(row),toast);
-        setData(d=>[row,...d]);
-        toast(`Ticket #${row.ticketNo} issued`,"success");
+        // The database assigns the ticket number (supabase/ticket-booking-numbers.sql);
+        // show the one it saved, which may differ from the number guessed here.
+        const saved=await saveWithPaid("insert","tickets",null,toDB.tickets(row),toast);
+        const ticketNo=savedField(saved,"ticket_no")??row.ticketNo;
+        setData(d=>[{...row,ticketNo},...d]);
+        toast(`Ticket #${ticketNo} issued`,"success");
       }
       close();
     }catch(e){toast("Couldn't save: "+e.message,"error");}
@@ -1376,7 +1381,7 @@ function Ticketing({ data, setData, toast, can }) {
           <form id="ticket-form" onSubmit={submit} noValidate>
             <ErrorSummary errors={errors}/>
             <fieldset className="fieldset"><legend>Passenger</legend><div className="fields">
-              <Field id="t-no" label="Ticket number" hint={editing?undefined:"Assigned automatically"}><input {...ctl("t-no")} value={form.ticketNo||""} readOnly/></Field>
+              <Field id="t-no" label="Ticket number" hint={editing?undefined:"Confirmed when saved; it can change if someone else saves first"}><input {...ctl("t-no")} value={form.ticketNo||""} readOnly/></Field>
               <Field id="t-date" label="Date" required error={errors.date}><input {...ctl("t-date",errors.date)} type="date" {...f("date")}/></Field>
               <Field id="t-name" label="Passenger name" required error={errors.passengerName}><input {...ctl("t-name",errors.passengerName)} autoComplete="off" {...f("passengerName")}/></Field>
               <Field id="t-phone" label="Phone" error={errors.phone}><input {...ctl("t-phone",errors.phone)} type="tel" {...f("phone")}/></Field>
@@ -1454,9 +1459,11 @@ function Bookings({ data, setData, toast, can }) {
         setData(d=>d.map(r=>r.id===editing?row:r));
         toast(`Booking ${bkgId} updated`,"success");
       } else {
-        await saveWithPaid("insert","bookings",null,toDB.bookings(row),toast);
-        setData(d=>[row,...d]);
-        toast(`Booking ${bkgId} created`,"success");
+        // The database assigns the booking ID (supabase/ticket-booking-numbers.sql)
+        const saved=await saveWithPaid("insert","bookings",null,toDB.bookings(row),toast);
+        const bookingId=savedField(saved,"booking_id")??bkgId;
+        setData(d=>[{...row,bookingId},...d]);
+        toast(`Booking ${bookingId} created`,"success");
       }
       close();setForm(emptyForm);
     }catch(e){toast("Couldn't save: "+e.message,"error");}
@@ -1518,7 +1525,7 @@ function Bookings({ data, setData, toast, can }) {
           <form id="booking-form" onSubmit={submit} noValidate>
             <ErrorSummary errors={errors}/>
             <fieldset className="fieldset"><legend>Passenger</legend><div className="fields">
-              <Field id="b-id" label="Booking ID" hint={editing?undefined:"Assigned when saved"}><input {...ctl("b-id")} value={editing?form.bookingId||"":getNextBookingId()} readOnly/></Field>
+              <Field id="b-id" label="Booking ID" hint={editing?undefined:"Confirmed when saved; it can change if someone else saves first"}><input {...ctl("b-id")} value={editing?form.bookingId||"":getNextBookingId()} readOnly/></Field>
               <Field id="b-date" label="Booking date" required error={errors.bookingDate}><input {...ctl("b-date",errors.bookingDate)} type="date" {...f("bookingDate")}/></Field>
               <Field id="b-name" label="Passenger name" required error={errors.passengerName}><input {...ctl("b-name",errors.passengerName)} autoComplete="off" {...f("passengerName")}/></Field>
               <Field id="b-phone" label="Phone" error={errors.phone}><input {...ctl("b-phone",errors.phone)} type="tel" {...f("phone")}/></Field>

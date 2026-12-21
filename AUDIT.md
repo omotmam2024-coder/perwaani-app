@@ -11,8 +11,9 @@ Once the project is running again, in this order:
 1. Check that signing in works and the registers load.
 2. Run `supabase/secure-writes.sql` in the SQL editor (item 1 below), if it hasn't been run yet.
 3. Run `supabase/transfers.sql` (item 5a) so the Transfers page can be used.
-4. Run `supabase/invoices.sql` (item 4) so invoices can be created. If invoices were already printed this year, set the counter to the highest number used, as the script explains.
-5. Reload the app and record a test transfer, print its receipt, pay it out with the code, then delete it as an admin.
+4. Run `supabase/ticket-booking-numbers.sql` (item 5). If it prints a NOTICE about duplicate numbers, fix those records and run it again.
+5. Run `supabase/invoices.sql` (item 4) so invoices can be created. If invoices were already printed this year, set the counter to the highest number used, as the script explains.
+6. Reload the app and record a test transfer, print its receipt, pay it out with the code, then delete it as an admin.
 
 ## Needs action, in order of risk
 
@@ -55,9 +56,13 @@ The counter lived in each browser's localStorage, so two clerks on two computers
 
 **Numbers already printed:** the old counters are on each computer and the database can't see them. Before issuing new invoices, find the highest `INV-2026-` number printed on any computer and set the counter to it, for example `update public.invoice_counters set last_no = 57 where year = 2026;`.
 
-### 5. Ticket and booking numbers can collide (medium)
+### 5. Ticket and booking numbers could collide (medium: app fixed, database step pending)
 
-The next ticket number (and `BKG-` id) is the highest number among the records already loaded, plus one. Two clerks issuing at the same moment get the same number. Add a unique constraint on `tickets.ticket_no` and `bookings.booking_id`, and generate them in the database (a sequence or a default).
+The next ticket number and `BKG-` ID were worked out in the browser from the records already loaded, so two clerks saving at the same moment got the same number.
+
+**Database (to do):** run [`supabase/ticket-booking-numbers.sql`](supabase/ticket-booking-numbers.sql). A trigger gives every new ticket and booking its number from a counter that never repeats, starting after the highest number already saved. It ignores any number the app sends, so an old copy of the app still open somewhere can't create a duplicate, and a number can't be changed after it's issued. It also makes the numbers unique; if duplicates were already saved, it lists them (as a NOTICE) and adds that rule on the next run, once they're fixed. Tested with 18 checks.
+
+**App (done):** after saving, the register and the message show the number the database assigned. Before the script runs, the app numbers tickets and bookings as it did before.
 
 ### 5a. Money transfers need their own database step (setup)
 
@@ -72,7 +77,7 @@ The script was tested against a local Postgres set up like Supabase, with 31 che
 
 Two limits to know about:
 
-- Like ticket numbers (item 5), the `TRF-` reference comes from the records already loaded. Two clerks saving at the same moment get the same number; the database refuses the second, and the app asks that clerk to save again.
+- The `TRF-` reference comes from the records already loaded. Two clerks saving at the same moment get the same number; the database refuses the second, and the app asks that clerk to save again. Tickets and bookings no longer have this problem (item 5); transfers could get the same treatment.
 - Admins can delete any transfer, paid out or not, and the record is gone. If you need a permanent history, change delete to "mark as removed" instead.
 - Anyone who can read transfers can see the pickup codes, viewers included. The code proves the receiver has the receipt; staff still check an ID at payout. To hide codes from viewers, move the code to a table only staff can read.
 
