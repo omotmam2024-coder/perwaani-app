@@ -308,7 +308,8 @@ const paidRule = (paid, due) => {
 ══════════════════════════════════════════════ */
 const esc = v => String(v ?? "").replace(/[&<>"']/g, c => ({ "&":"&amp;", "<":"&lt;", ">":"&gt;", '"':"&quot;", "'":"&#39;" }[c]));
 
-const FONT_HREF = "https://fonts.googleapis.com/css2?family=Archivo:wdth,wght@62..125,100..900&display=swap";
+// Archivo for the app; Noto Naskh Arabic for the Arabic labels on the transfer receipt
+const FONT_HREF = "https://fonts.googleapis.com/css2?family=Archivo:wdth,wght@62..125,100..900&family=Noto+Naskh+Arabic:wght@500;700&display=swap";
 
 const PRINT_STYLES = `*{box-sizing:border-box;margin:0;padding:0}
 body{font-family:"Archivo",Arial,sans-serif;background:#fff;color:#16204a;padding:10mm;-webkit-print-color-adjust:exact;print-color-adjust:exact}
@@ -344,11 +345,37 @@ body{font-family:"Archivo",Arial,sans-serif;background:#fff;color:#16204a;paddin
 .tk-total-label{font-size:12px;color:#4a5478}.tk-total-val{font-stretch:125%;font-size:22px;font-weight:800;font-variant-numeric:tabular-nums}
 .tk-paid{font-size:12px;color:#4a5478;text-align:right}
 .tk-foot{padding:10px 22px;font-size:11px;color:#6b7493;text-align:center;border-top:1px solid #e8ebf2;line-height:1.7}
-.tr-collect{display:flex;justify-content:space-between;align-items:center;gap:18px;padding:18px 22px;border-bottom:1px dashed #d8dde8}
-.tr-payout{font-stretch:125%;font-size:30px;font-weight:800;font-variant-numeric:tabular-nums;color:#2b3990}
-.tr-code-box{text-align:center;border:2px solid #16204a;border-left:8px solid #ffd900;border-radius:6px;padding:8px 18px}
-.tr-code{font-stretch:125%;font-size:30px;font-weight:800;letter-spacing:.18em;font-variant-numeric:tabular-nums}
-.tr-note{padding:10px 22px;font-size:13px;font-weight:600;background:#e3f3ea;color:#1d7f48}`;
+.sf{position:relative;width:780px;margin:24px auto;background:#fff;border:1px solid #d5d9e2;-webkit-print-color-adjust:exact;print-color-adjust:exact;font-family:"Times New Roman",Georgia,serif;color:#1d1d24}
+.sf-head{display:flex;gap:18px;padding:22px 26px 6px}
+.sf-brand{flex:0 0 120px;text-align:center}
+.sf-logo{width:110px;height:auto;display:block;margin:0 auto}
+.sf-no{font-weight:700;font-size:20px;margin-top:6px}
+.sf-no span{color:#c8553d;font-family:Archivo,Arial,sans-serif;font-weight:500}
+.sf-title{flex:1;text-align:center}
+.sf-company{font-family:Archivo,"Arial Black",Arial,sans-serif;font-stretch:112%;font-weight:900;font-size:26px;line-height:1.15;color:#1f5fbf;letter-spacing:.01em}
+.sf-kind-row{display:flex;align-items:center;justify-content:space-between;gap:14px;margin-top:14px}
+.sf-kind{display:flex;gap:26px;align-items:center;border:2px solid #3a3f4a;border-radius:22px;padding:5px 22px;background:linear-gradient(90deg,#fff 0%,#e4e6ea 100%);font-weight:700;font-size:19px}
+.sf-kind-ar{font-family:"Noto Naskh Arabic",serif;font-size:19px}
+.sf-date{display:flex;align-items:baseline;gap:6px;flex:1;min-width:190px}
+.sf-body{position:relative;padding:4px 26px 14px}
+.sf-row{display:flex;align-items:baseline;gap:6px;margin-top:11px;font-size:18px}
+.sf-en{font-weight:700;white-space:nowrap}
+.sf-ar{font-family:"Noto Naskh Arabic",serif;font-weight:700;font-size:16px;white-space:nowrap}
+.sf-val{flex:1;min-width:40px;border-bottom:2px dotted #3a3f4a;padding:0 8px 1px;font-family:Archivo,Arial,sans-serif;font-size:16px;font-weight:600;color:#1b2f8a;font-variant-numeric:tabular-nums}
+.sf-small{font-size:12px;font-weight:500;color:#4a5478}
+.sf-small.sf-owed{color:#c1352b;font-weight:600}
+.sf-gap{margin-left:18px}
+.sf-code-wrap{font-family:Archivo,Arial,sans-serif;font-size:12px;color:#4a5478;white-space:nowrap;margin:0 6px}
+.sf-code{display:inline-block;margin-left:4px;padding:2px 8px;border:2px solid #1d1d24;border-radius:4px;font-size:18px;letter-spacing:.16em;color:#1d1d24}
+.sf-stamp{position:absolute;right:60px;top:6px;width:150px;height:150px;border:4px double rgba(200,40,40,.55);border-radius:50%;display:flex;flex-direction:column;align-items:center;justify-content:center;transform:rotate(-14deg);color:rgba(200,40,40,.6);font-family:Archivo,Arial,sans-serif;pointer-events:none}
+.sf-stamp span{font-size:38px;font-weight:900;letter-spacing:.06em}
+.sf-stamp small{font-size:13px;font-weight:700}
+.sf-stamp.void{font-size:22px;font-weight:900;letter-spacing:.06em}
+.sf-paidout{margin-top:12px;font-family:Archivo,Arial,sans-serif;font-size:13px;font-weight:600;color:#1d7f48}
+.sf-foot{display:flex;align-items:center;justify-content:space-around;gap:18px;padding:8px 26px;background:#8b9099;color:#fff;font-family:Archivo,Arial,sans-serif;font-size:14px;font-weight:600}
+.sf-phones{line-height:1.25}
+.sf-note{padding:7px 26px 9px;font-family:Archivo,Arial,sans-serif;font-size:11px;color:#6b7493;text-align:center}
+@media print{.sf{margin:0 auto;border:none}}`;
 
 // The logo in printed pages: an absolute address, because the print window starts empty.
 const printLogoUrl = () => `${window.location.origin}${process.env.PUBLIC_URL || ""}/logo.png`;
@@ -1542,20 +1569,50 @@ const PAYOUT_ERRORS = [
 ];
 const payoutError = msg => (PAYOUT_ERRORS.find(([re]) => re.test(msg)) || [null, msg])[1];
 
+// Printed transfer receipt: follows Perwaani's paper "Sending Form"
+// (docs/reference/sending-form-template.jpg), with English labels on the left
+// and the form's Arabic labels on the right.
+const SENDING_FORM_PHONES = ["+211 (0) 920 000 149", "+211 (0) 910 131 930", "+211 (0) 985 719 999"];
+const OFFICE_COUNTRY = { Juba:"South Sudan", Pochalla:"South Sudan", Gambella:"Ethiopia", Pinyudo:"Ethiopia", Abobo:"Ethiopia", Dimma:"Ethiopia" };
+
 function buildTransferReceiptHTML(t) {
-  const cell = (label, val) => `<div><div class="tk-cell-label">${label}</div><div class="tk-cell-val">${esc(val || "—")}</div></div>`;
+  const row = (en, ar, val, extra = "") => `<div class="sf-row"><span class="sf-en">${en}:</span><span class="sf-val">${val}</span>${extra}<span class="sf-ar" dir="rtl" lang="ar">${ar}:</span></div>`;
+  const amt = (cur, n) => `${esc(cur)} ${fmt(n)}`;
   const owed = owedOf(t);
-  const rate = t.sentCurrency === t.payoutCurrency ? "Same currency" : `${fmt(t.rate)} ${esc(curName(t.sentCurrency))} per 1 ${esc(curName(t.payoutCurrency))}`;
-  const closed = t.status === "Paid out"
-    ? `<div class="tr-note">Paid out ${esc(String(t.paidOutAt || "").slice(0, 10))} to ${esc(t.collectorName || t.receiverName)}${t.collectorId ? ` (ID ${esc(t.collectorId)})` : ""}.</div>`
-    : t.status !== "Waiting" ? `<div class="tr-note">This transfer was ${esc(t.status.toLowerCase())}.</div>` : "";
-  return `<div class="ticket"><div class="tk-head"><div class="tk-brand"><img class="tk-logo" src="${printLogoUrl()}" alt="Perwaani"><div><div class="tk-company">PERWAANI</div><div class="tk-sub">Money transfer receipt</div></div></div><div class="tk-kind">Reference<br><span class="tk-tag">${esc(t.ref)}</span></div></div>`
-    + `<div class="tk-route"><div><div class="tk-stop-label">Sent from</div><div class="tk-stop">${esc(t.senderOffice || "—")}</div></div><div class="tk-line">&#8594;</div><div style="text-align:right"><div class="tk-stop-label">Collect at</div><div class="tk-stop">${esc(t.receiverOffice || "—")}</div></div></div>`
-    + `<div class="tr-collect"><div><div class="tk-total-label">Receiver collects</div><div class="tr-payout">${esc(t.payoutCurrency)} ${fmt(t.payoutAmount)}</div></div><div class="tr-code-box"><div class="tk-total-label">Pickup code</div><div class="tr-code">${esc(t.pickupCode)}</div></div></div>`
-    + `<div class="tk-grid">${cell("Sender", t.senderName)}${cell("Sender phone", t.senderPhone)}${cell("Receiver", t.receiverName)}${cell("Receiver phone", t.receiverPhone)}${cell("Date", t.date)}${cell("Rate", rate)}</div>`
-    + `<div class="tk-total"><div><div class="tk-total-label">Amount sent ${esc(t.sentCurrency)} ${fmt(t.amountSent)} + fee ${fmt(t.fee)}</div><div class="tk-total-val">${esc(t.sentCurrency)} ${fmt(totalDue(t))}</div></div><div class="tk-paid">Paid ${esc(t.sentCurrency)} ${fmt(paidByCustomer(t))}<br>${owed > OWED_EPS ? `Balance due ${esc(t.sentCurrency)} ${fmt(owed)}` : "Paid in full"}</div></div>`
-    + closed
-    + `<div class="tk-foot">Give the pickup code only to the receiver. Perwaani asks for the code and an ID before paying out.<br>${COMPANY_ADDRESS} &nbsp; ${COMPANY_CONTACT}</div></div>`;
+  const serial = (String(t.ref || "").match(/(\d+)$/)?.[1] || "").padStart(4, "0");
+  const office = t.senderOffice || "";
+  const place = office ? `${office}${OFFICE_COUNTRY[office] ? ` - ${OFFICE_COUNTRY[office]}` : ""}` : "South Sudan";
+  const rate = t.sentCurrency === t.payoutCurrency ? "" : ` <span class="sf-small">(rate ${fmt(t.rate)} ${esc(curName(t.sentCurrency))} = 1 ${esc(curName(t.payoutCurrency))})</span>`;
+  const amountVal = amt(t.sentCurrency, t.amountSent) + rate
+    + (owed > OWED_EPS ? ` <span class="sf-small sf-owed">paid ${amt(t.sentCurrency, paidByCustomer(t))}, balance due ${amt(t.sentCurrency, owed)}</span>` : "");
+  const stamp = t.status === "Cancelled" || t.status === "Refunded"
+    ? `<div class="sf-stamp void">${esc(t.status.toUpperCase())}</div>`
+    : owed <= OWED_EPS ? `<div class="sf-stamp"><span>PAID</span><small>${esc(t.date || "")}</small></div>` : "";
+  const paidOut = t.status === "Paid out"
+    ? `<div class="sf-paidout">Paid out ${esc(String(t.paidOutAt || "").slice(0, 10))} to ${esc(t.collectorName || t.receiverName)}${t.collectorId ? ` (ID ${esc(t.collectorId)})` : ""}${t.paidOutBy ? ` by ${esc(t.paidOutBy)}` : ""}.</div>` : "";
+  return `<div class="sf">`
+    + `<div class="sf-head">`
+    +   `<div class="sf-brand"><img class="sf-logo" src="${printLogoUrl()}" alt="Perwaani"><div class="sf-no">No. <span>${esc(serial)}</span></div></div>`
+    +   `<div class="sf-title"><div class="sf-company">PER WAANI GENERAL TRADING<br>&amp; INVESTMENT CO. LTD</div>`
+    +     `<div class="sf-kind-row"><div class="sf-kind"><span>SENDING FORM</span><span dir="rtl" lang="ar" class="sf-kind-ar">ايصال الارسال</span></div>`
+    +     `<div class="sf-date"><span class="sf-en">Date:</span><span class="sf-val">${esc(t.date || "")}</span><span class="sf-ar" dir="rtl" lang="ar">التاريخ:</span></div></div></div>`
+    + `</div>`
+    + `<div class="sf-body">${stamp}`
+    +   row("Sender", "الراسل", esc(t.senderName || ""))
+    +   row("Contact", "تلفون المرسل", esc(t.senderPhone || ""))
+    +   row("Receiver", "المستلم", esc(t.receiverName || ""))
+    +   row("Contact", "تلفون المستلم", esc(t.receiverPhone || ""))
+    +   row("Amount", "المبلغ", amountVal)
+    +   row("Commission", "العمولة", amt(t.sentCurrency, t.fee))
+    +   row("Receiver collects", "المبلغ المستلم", `${amt(t.payoutCurrency, t.payoutAmount)} at ${esc(t.receiverOffice || "")}`,
+          `<span class="sf-code-wrap">Pickup code <b class="sf-code">${esc(t.pickupCode)}</b></span>`)
+    +   `<div class="sf-row sf-last"><span class="sf-en">Cashier Sign:</span><span class="sf-val"></span><span class="sf-ar" dir="rtl" lang="ar">توقيع الصراف:</span>`
+    +     `<span class="sf-en sf-gap">Branch:</span><span class="sf-val">${esc(office)}</span><span class="sf-ar" dir="rtl" lang="ar">الفرع:</span></div>`
+    +   paidOut
+    + `</div>`
+    + `<div class="sf-foot"><div class="sf-phones">${SENDING_FORM_PHONES.map(n => `<div>${n}</div>`).join("")}</div><div>perwaani2023@gmail.com</div><div>${esc(place)}</div></div>`
+    + `<div class="sf-note">Give the pickup code only to the receiver. Perwaani asks for the code and an ID before paying out.</div>`
+    + `</div>`;
 }
 
 function PayOutDialog({ transfer: t, onClose, onPaid }) {
