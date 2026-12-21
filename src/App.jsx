@@ -1728,14 +1728,18 @@ function Transfers({ data, setData, toast, can, missing }) {
         toast(`Transfer ${row.ref} updated`,"success");
         close();
       }else{
-        const row={...form,id:uid("TRF"),ref:nextTransferRef(data),pickupCode:makePickupCode(),status:"Waiting"};
-        await sb.insert("transfers",transferToDB(row));
+        const draft={...form,id:uid("TRF"),ref:nextTransferRef(data),pickupCode:makePickupCode(),status:"Waiting"};
+        // The database replaces the reference with the next one from its own
+        // counter (supabase/transfers.sql); use the transfer exactly as saved.
+        const saved=await sb.insert("transfers",transferToDB(draft));
+        const savedRow=Array.isArray(saved)?saved[0]:saved;
+        const row=savedRow?transferFromDB(savedRow):draft;
         setData(d=>[row,...d]);
         close();setForm(emptyForm);
         setJustSaved(row);
       }
     }catch(e){
-      toast(/duplicate key|23505/.test(e.message)?"Someone saved a transfer with the same reference at the same moment. Save again to get the next one.":"Couldn't save: "+e.message,"error");
+      toast("Couldn't save: "+e.message,"error");
     }
     setSaving(false);
   };

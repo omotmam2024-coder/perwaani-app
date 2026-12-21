@@ -78,6 +78,38 @@ create policy transfers_edit on public.transfers for update to authenticated
 create policy transfers_delete on public.transfers for delete to authenticated
   using (public.app_role() = 'admin');
 
+-- References (TRF-0001, ...) come from the database. The app works out a
+-- reference from the transfers it has loaded, so two clerks saving at the same
+-- moment would pick the same one; this trigger replaces it with the next
+-- number from a counter that never repeats, and a reference can't be changed
+-- after it's issued. The counter starts after the highest reference already
+-- saved and never moves backwards when the script runs again. A save the
+-- database refuses still uses up its number, so references can skip a number
+-- now and then; they never repeat.
+create sequence if not exists public.transfer_ref_seq;
+select setval('public.transfer_ref_seq', greatest(
+  1,
+  coalesce((select max(nullif(substring(ref from 'TRF-(\d+)'), '')::bigint) from public.transfers), 0),
+  (select last_value from public.transfer_ref_seq where is_called)
+), (select count(*) > 0 from public.transfers) or (select is_called from public.transfer_ref_seq));
+
+create or replace function public.transfers_assign_ref() returns trigger
+  language plpgsql security definer set search_path = public
+as $$
+begin
+  if tg_op = 'INSERT' then
+    new.ref := 'TRF-' || lpad(nextval('public.transfer_ref_seq')::text, 4, '0');
+  else
+    new.ref := old.ref;   -- a transfer keeps its reference
+  end if;
+  return new;
+end $$;
+revoke all on function public.transfers_assign_ref() from public, anon, authenticated;
+
+drop trigger if exists transfers_assign_ref on public.transfers;
+create trigger transfers_assign_ref before insert or update on public.transfers
+  for each row execute function public.transfers_assign_ref();
+
 -- The payout record can only be written by pay_out_transfer() below. This stops
 -- anyone, managers and admins included, from marking a transfer paid without
 -- the pickup code, reopening a paid transfer (so it could be paid twice), or

@@ -73,11 +73,11 @@ The Transfers page needs the `transfers` table. Until an administrator runs [`su
 - adds `pay_out_transfer()`, the only way to mark a transfer paid out. It checks the 6-digit pickup code inside the database and records who paid it out. Staff can't change a transfer any other way;
 - guards the payout record with a trigger: nobody, admins included, can mark a transfer paid out without the code, reopen a paid transfer (so it can't be paid twice), or change who collected it. Remarks can still be edited.
 
-The script was tested against a local Postgres set up like Supabase, with 31 checks.
+The script was tested against a local Postgres set up like Supabase, with 36 checks.
 
 Two limits to know about:
 
-- The `TRF-` reference comes from the records already loaded. Two clerks saving at the same moment get the same number; the database refuses the second, and the app asks that clerk to save again. Tickets and bookings no longer have this problem (item 5); transfers could get the same treatment.
+- References used to come from the transfers already loaded, so two clerks saving at the same moment picked the same one. The script now gives each new transfer its `TRF-` reference from a database counter, ignores the one the app sends, and keeps it fixed after that, the same as tickets and bookings (item 5). A save the database refuses still uses up its number, so references can occasionally skip a number; they never repeat.
 - Admins can delete any transfer, paid out or not, and the record is gone. If you need a permanent history, change delete to "mark as removed" instead.
 - Anyone who can read transfers can see the pickup codes, viewers included. The code proves the receiver has the receipt; staff still check an ID at payout. To hide codes from viewers, move the code to a table only staff can read.
 
