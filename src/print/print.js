@@ -82,7 +82,7 @@ body{font-family:"Archivo",Arial,sans-serif;background:#fff;color:#16204a;paddin
 
 
 // The logo in printed pages: an absolute address, because the print window starts empty.
-export const printLogoUrl = () => `${window.location.origin}${process.env.PUBLIC_URL || ""}/logo.png`;
+export const printLogoUrl = () => `${window.location.origin}${import.meta.env.BASE_URL}logo.png`;
 
 
 // content may be HTML or a promise of HTML (for a receipt that needs data

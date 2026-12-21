@@ -133,7 +133,7 @@ export default function App() {
       <div className={`rail-scrim${mobileSideOpen?" visible":""}`} onClick={()=>setMobileSideOpen(false)} aria-hidden="true"/>
       <aside className={railClass} id="main-nav" inert={railHidden ? true : undefined} aria-label="Main navigation">
         <div className="rail-brand">
-          <img className="rail-logo" src={`${process.env.PUBLIC_URL}/logo.png`} alt="Perwaani"/>
+          <img className="rail-logo" src={`${import.meta.env.BASE_URL}logo.png`} alt="Perwaani"/>
           <div className="rail-text"><div className="rail-name">PERWAANI</div><div className="rail-sub">Cargo and travel</div></div>
         </div>
         <nav className="rail-nav">

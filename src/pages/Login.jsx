@@ -50,7 +50,7 @@ export function LoginScreen({ onLogin }) {
     <main className="login">
       <section className="login-brand" aria-label="Perwaani">
         <div>
-          <img className="login-logo" src={`${process.env.PUBLIC_URL}/logo.png`} alt="Perwaani GTI logo"/>
+          <img className="login-logo" src={`${import.meta.env.BASE_URL}logo.png`} alt="Perwaani GTI logo"/>
           <div className="login-company">PERWAANI</div>
           <div className="login-company-sub">General Trading &amp; Investment Co. Ltd</div>
         </div>

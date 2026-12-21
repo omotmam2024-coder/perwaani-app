@@ -88,14 +88,13 @@ Two limits to know about:
 
 Any script running on the page can read it. That is why the print-window XSS below mattered. Supabase's own client does the same, so this is an accepted trade-off for a single-page app. Keep third-party scripts off the site.
 
-### 6a. Build tools have known vulnerabilities (low)
+### 6a. Build tools had known vulnerabilities (fixed on `refactor/vite-split`)
 
-`npm audit` reports issues in `react-scripts` and the packages it uses (the development server, bundler and test runner). They run on the build machine only; the site people download contains React and the app's own code, so the live site isn't exposed. `react-scripts` is no longer maintained, so these won't be fixed upstream. When the app is next reorganised (item 7), move it to Vite, which also removes these warnings. `react-scripts` and the testing libraries are listed under `dependencies`; they belong in `devDependencies`.
+`npm audit` reported issues in `react-scripts`, which is no longer maintained. The app now builds with Vite and tests with Vitest, and `npm audit` reports 0 vulnerabilities. Testing libraries moved to `devDependencies`. Build output still goes to `build/`; `vercel.json` tells Vercel to build with Vite.
 
-### 7. The whole app is one file (maintenance)
+### 7. The whole app was one file (fixed on `refactor/vite-split`)
 
-`src/App.jsx` holds the data layer, validation, printing and every screen. A split that keeps changes small:
-`lib/supabase.js` (sb, auth, session), `lib/format.js` (fmt, money, calc*), `lib/validate.js` (V), `print/` (builders and styles), `components/` (Drawer, Field, Route, TagId…), and one file per page.
+`src/App.jsx` (2,265 lines) is split, unchanged, into `lib/` (Supabase access, formatting, records, validation, hooks, transfers), `print/` (invoice, ticket and receipt), `components/` (shared UI and global search) and `pages/` (one file per screen). `App.jsx` is now the shell and navigation.
 
 ## Fixed in the final audit
 
