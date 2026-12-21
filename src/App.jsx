@@ -245,25 +245,12 @@ const V = {
 // Block e/E/+/- keys in number inputs (prevents scientific notation entry)
 const blockSci = e => { if (["e","E","+","-"].includes(e.key)) e.preventDefault(); };
 
-// ── INVOICE NUMBER GENERATOR ──────────────────────────────────────────────────
-// Format: INV-YYYY-NNNN  (e.g. INV-2026-0001)
-// Year-scoped: counter resets to 0001 each new calendar year.
-// Persisted in localStorage so it survives page reloads and stays sequential.
-function getNextInvoiceNo() {
-  const year = new Date().getFullYear();
-  const key  = `pw_inv_seq_${year}`;
-  const current = parseInt(localStorage.getItem(key) || "0", 10);
-  const next = current + 1;
-  localStorage.setItem(key, String(next));
-  return `INV-${year}-${String(next).padStart(4, "0")}`;
-}
-// Peek at what the next invoice number will be WITHOUT incrementing
-function peekNextInvoiceNo() {
-  const year = new Date().getFullYear();
-  const key  = `pw_inv_seq_${year}`;
-  const current = parseInt(localStorage.getItem(key) || "0", 10);
-  return `INV-${year}-${String(current + 1).padStart(4, "0")}`;
-}
+// ── INVOICE NUMBERS ──────────────────────────────────────────────────────────
+// Numbers (INV-YYYY-NNNN) come from the database: issue_invoice() in
+// supabase/invoices.sql takes the next number and records the invoice in one
+// locked step, so two clerks on different computers never get the same one.
+const INVOICES_NOT_SET_UP = "Invoice numbering isn't set up yet. An administrator needs to run supabase/invoices.sql in the Supabase SQL editor.";
+const isMissingFunction = msg => /PGRST202|42883|Could not find the function|does not exist/.test(msg || "");
 
 function useDebounce(value, delay=350) {
   const [dv, setDv] = useState(value);
@@ -1866,9 +1853,9 @@ function Transfers({ data, setData, toast, can, missing }) {
 /* ══════════════════════════════════════════════
    INVOICES
 ══════════════════════════════════════════════ */
-function Invoice({ cargo, tickets, bookings, toast }) {
-  // Show the next invoice number straight away (peek, don't increment yet)
-  const [form,setForm]=useState({type:"cargo",refId:"",invNo:peekNextInvoiceNo(),invDate:today(),dueDate:"",taxPct:0});
+function Invoice({ cargo, tickets, bookings, toast, can }) {
+  const [form,setForm]=useState({type:"cargo",refId:"",invDate:today(),dueDate:"",taxPct:0});
+  const [issuing,setIssuing]=useState(false);
   const [preview,setPreview]=useState(null);
   const [invErrors, setInvErrors] = useState({});
   const set=(k,v)=>setForm(f=>({...f,[k]:v}));
@@ -1899,10 +1886,10 @@ function Invoice({ cargo, tickets, bookings, toast }) {
     const currency=form.type==="cargo"?"SSP":"$";
     return{...form,bill,lines,subtotal:amount,tax,grand:amount+tax,currency,method};
   };
-  const generate = (ev) => {
+  const generate = async (ev) => {
     ev && ev.preventDefault();
+    if (issuing) return;
     const e = {};
-    if (!form.invNo || !form.invNo.trim()) e.invNo = "Enter an invoice number";
     if (!form.invDate) e.invDate = "Enter the invoice date";
     if (!form.refId) e.refId = "Choose a record";
     const taxNum = parseFloat(form.taxPct);
@@ -1911,12 +1898,21 @@ function Invoice({ cargo, tickets, bookings, toast }) {
     setInvErrors(e);
     if (Object.keys(e).length > 0) return;
     const p = buildPreview();
-    if (p) {
-      const newInvNo = getNextInvoiceNo();
-      setPreview({...p, invNo: form.invNo});
-      setForm(f => ({...f, invNo: newInvNo}));
-      toast(`Invoice ${form.invNo} ready to print`, "success");
+    if (!p) return;
+    setIssuing(true);
+    try {
+      const row = await sb.rpc("issue_invoice", {
+        p_record_type: form.type, p_record_id: form.refId, p_invoice_date: form.invDate, p_due_date: form.dueDate || null,
+        p_tax_pct: parseFloat(form.taxPct) || 0, p_currency: p.currency, p_subtotal: p.subtotal, p_tax: p.tax, p_total: p.grand,
+      });
+      const invNo = (Array.isArray(row) ? row[0] : row)?.invoice_no;
+      if (!invNo) throw new Error("The database didn't return an invoice number. Try again.");
+      setPreview({...p, invNo});
+      toast(`Invoice ${invNo} created`, "success");
+    } catch (err) {
+      toast(isMissingFunction(err.message) ? INVOICES_NOT_SET_UP : "Couldn't create the invoice: " + err.message, "error");
     }
+    setIssuing(false);
   };
 
   return (
@@ -1936,12 +1932,12 @@ function Invoice({ cargo, tickets, bookings, toast }) {
                 {refs[form.type].map(r=><option key={r.id} value={r.id}>{r.label}</option>)}
               </select>
             </Field>
-            <Field id="i-no" label="Invoice number" error={invErrors.invNo} hint="Next in sequence" span><input {...ctl("i-no",invErrors.invNo)} value={form.invNo} onChange={e=>set("invNo",e.target.value)}/></Field>
+            <Field id="i-no" label="Invoice number" hint="Given by the database when you create the invoice, so no two invoices share a number" span><input {...ctl("i-no")} value={preview?.invNo ? `Last created: ${preview.invNo}` : "Assigned on create"} readOnly aria-readonly="true"/></Field>
             <Field id="i-date" label="Invoice date" error={invErrors.invDate}><input {...ctl("i-date",invErrors.invDate)} type="date" value={form.invDate} onChange={e=>set("invDate",e.target.value)}/></Field>
             <Field id="i-due" label="Due date" error={invErrors.dueDate}><input {...ctl("i-due",invErrors.dueDate)} type="date" value={form.dueDate} onChange={e=>set("dueDate",e.target.value)}/></Field>
             <Field id="i-tax" label="Tax (%)" error={invErrors.taxPct}><input {...ctl("i-tax",invErrors.taxPct)} type="number" min="0" max="100" onKeyDown={blockSci} value={form.taxPct} onChange={e=>set("taxPct",e.target.value)}/></Field>
           </div>
-          <button type="submit" className="btn btn-primary btn-block" style={{marginTop:20}}><Icon name="invoice" size={16}/>Create invoice</button>
+          <button type="submit" className="btn btn-primary btn-block" style={{marginTop:20}} disabled={issuing || !can("create")} title={can("create")?undefined:"Your role can't create invoices"}>{issuing ? <span className="spinner" aria-hidden="true"/> : <Icon name="invoice" size={16}/>}{issuing ? "Creating…" : "Create invoice"}</button>
         </form>
 
         {preview ? (
@@ -2240,7 +2236,7 @@ export default function App() {
               {page==="ticketing" && <Ticketing     data={tickets}  setData={setTickets}  toast={showToast} can={can}/>}
               {page==="bookings"  && <Bookings      data={bookings} setData={setBookings} toast={showToast} can={can}/>}
               {page==="transfers" && <Transfers     data={transfers} setData={setTransfers} toast={showToast} can={can} missing={transfersMissing}/>}
-              {page==="invoice"   && <Invoice cargo={cargo} tickets={tickets} bookings={bookings} toast={showToast}/>}
+              {page==="invoice"   && <Invoice cargo={cargo} tickets={tickets} bookings={bookings} toast={showToast} can={can}/>}
               {page==="reports"   && <Reports cargo={cargo} tickets={tickets} bookings={bookings} transfers={transfers} transfersMissing={transfersMissing}/>}
               {page==="users"     && isAdmin && <UserManagement session={session} toast={showToast}/>}
             </>

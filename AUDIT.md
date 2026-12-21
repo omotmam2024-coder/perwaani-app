@@ -11,7 +11,8 @@ Once the project is running again, in this order:
 1. Check that signing in works and the registers load.
 2. Run `supabase/secure-writes.sql` in the SQL editor (item 1 below), if it hasn't been run yet.
 3. Run `supabase/transfers.sql` (item 5a) so the Transfers page can be used.
-4. Reload the app and record a test transfer, print its receipt, pay it out with the code, then delete it as an admin.
+4. Run `supabase/invoices.sql` (item 4) so invoices can be created. If invoices were already printed this year, set the counter to the highest number used, as the script explains.
+5. Reload the app and record a test transfer, print its receipt, pay it out with the code, then delete it as an admin.
 
 ## Needs action, in order of risk
 
@@ -44,9 +45,15 @@ Fix: turn off public sign-ups in Supabase Auth and create users from an Edge Fun
 
 Changing roles and deleting users was protected only by hiding the Users page. `supabase/secure-writes.sql` limits these to admins, and no admin can change their own role or remove themselves.
 
-### 4. Invoice numbers are counted per device (medium)
+### 4. Invoice numbers were counted per device (medium: app fixed, database step pending)
 
-`getNextInvoiceNo()` keeps its counter in the browser's localStorage. Two clerks on two computers will both issue `INV-2026-0001`. Clearing the browser data restarts the count. Use a Postgres sequence, or an `invoices` table with a unique number, and read the next number from it.
+The counter lived in each browser's localStorage, so two clerks on two computers both issued `INV-2026-0001`, clearing the browser restarted the count, and the number box could be typed over.
+
+**App (done):** "Create invoice" asks the database for the number. The number box is display-only, and viewers can't create invoices.
+
+**Database (to do):** run [`supabase/invoices.sql`](supabase/invoices.sql). It adds a counter per year, an `invoices` table where each number is unique, and `issue_invoice()`, which takes the next number and records the invoice in one locked step. Issued invoices can't be edited or deleted. Until the script runs, "Create invoice" says it isn't set up yet. Tested against a local Postgres set up like Supabase, with 20 checks.
+
+**Numbers already printed:** the old counters are on each computer and the database can't see them. Before issuing new invoices, find the highest `INV-2026-` number printed on any computer and set the counter to it, for example `update public.invoice_counters set last_no = 57 where year = 2026;`.
 
 ### 5. Ticket and booking numbers can collide (medium)
 
