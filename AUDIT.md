@@ -2,6 +2,17 @@
 
 Audit date: 21 December 2026. Scope: `src/App.jsx` and the Supabase REST calls it makes. The database itself was not inspected: the Supabase project the app uses (`gyxyivbxrheyoisermei`) isn't in the Supabase account connected during the audit.
 
+## Current status: the database is paused (21 December 2026)
+
+The Supabase project (`gyxyivbxrheyoisermei`) is paused, and Supabase requires a Pro plan to bring it back. The site on Vercel (https://perwaani-app-travel.vercel.app) is up to date with `main` and still opens, but signing in and loading or saving records fail until the project is running again. Nothing in the app needs to change for that.
+
+Once the project is running again, in this order:
+
+1. Check that signing in works and the registers load.
+2. Run `supabase/secure-writes.sql` in the SQL editor (item 1 below), if it hasn't been run yet.
+3. Run `supabase/transfers.sql` (item 5a) so the Transfers page can be used.
+4. Reload the app and record a test transfer, print its receipt, pay it out with the code, then delete it as an admin.
+
 ## Needs action, in order of risk
 
 ### 1. Saves, edits and deletes go to the database as "anonymous" (critical: app fixed, database step pending)
