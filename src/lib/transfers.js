@@ -6,7 +6,7 @@ export const CURRENCIES = ["SSP", "ETB", "USD"];
 export const CURRENCY_NAMES = { SSP: "SSP", ETB: "Birr", USD: "USD" };
 export const TRANSFER_STATUSES = ["Waiting", "Paid out", "Cancelled", "Refunded"];
 export const statusLabel = s => (s === "Waiting" ? "Waiting for pickup" : s || "—");
-const CLOSED = new Set(["Cancelled", "Refunded"]);
+export const CLOSED = new Set(["Cancelled", "Refunded"]);
 
 const num = v => (v === "" || v == null || isNaN(Number(v)) ? null : Number(v));
 
