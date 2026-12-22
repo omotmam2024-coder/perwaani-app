@@ -1,3 +1,5 @@
+import { useId } from 'react';
+
 export function compact(n) {
   const units = [
     [1e9, 'B'],
@@ -138,6 +140,7 @@ const pickLabels = (n, max = 5) => {
 };
 
 export function LineChart({ points = [], format = String, label }) {
+  const gid = `ov-area-${useId().replace(/:/g, '')}`;
   const W = 800;
   const H = 260;
   const left = 8;
@@ -166,7 +169,7 @@ export function LineChart({ points = [], format = String, label }) {
       <div className="lc-plot">
         <svg viewBox={`0 0 ${W} ${H}`} role="img" aria-label={label} style={{ width: '100%', height: 'auto', display: 'block', overflow: 'visible' }}>
           <defs>
-            <linearGradient id="ov-area" x1="0" y1="0" x2="0" y2="1">
+            <linearGradient id={gid} x1="0" y1="0" x2="0" y2="1">
               <stop offset="0%" stopColor="var(--cyan)" stopOpacity="0.28" />
               <stop offset="100%" stopColor="var(--cyan)" stopOpacity="0.02" />
             </linearGradient>
@@ -175,7 +178,7 @@ export function LineChart({ points = [], format = String, label }) {
             <line key={i} x1={left} x2={W - right} y1={y(t)} y2={y(t)} stroke="var(--rule-soft)" strokeWidth="1" />
           ))}
           {hasNeg && <line data-zero x1={left} x2={W - right} y1={baseY} y2={baseY} stroke="var(--owed)" strokeWidth="1.25" strokeDasharray="5 5" />}
-          {area && <polygon points={area} fill="url(#ov-area)" />}
+          {area && <polygon points={area} fill={`url(#${gid})`} />}
           <polyline points={linePts} fill="none" stroke="var(--cyan)" strokeWidth="2.5" strokeLinejoin="round" strokeLinecap="round" />
           {!flat && (
             <circle cx={x(values.length - 1)} cy={y(values[values.length - 1])} r="4.5" fill="var(--surface)" stroke="var(--cyan)" strokeWidth="2.5">

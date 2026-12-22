@@ -23,14 +23,11 @@ export function overviewRange(id, now) {
   const back = MONTHS_BACK[id] ?? 0;
   const end = iso(new Date(now.getFullYear(), now.getMonth(), now.getDate() + 1));
   const start = iso(new Date(now.getFullYear(), now.getMonth() - back, 1));
-  if (id === "1m" || !(id in MONTHS_BACK)) {
-    // same day-of-month last month, clamped to a shorter month
-    const prevMonth = new Date(now.getFullYear(), now.getMonth() - 1, 1);
-    const daysIn = new Date(prevMonth.getFullYear(), prevMonth.getMonth() + 1, 0).getDate();
-    const prevEnd = iso(new Date(prevMonth.getFullYear(), prevMonth.getMonth(), Math.min(now.getDate(), daysIn) + 1));
-    return { start, end, prevStart: iso(prevMonth), prevEnd };
-  }
-  return { start, end, prevStart: iso(new Date(now.getFullYear(), now.getMonth() - 2 * (back + 1) + 1, 1)), prevEnd: start };
+  // previous window is as long as this one: it ends on the same day of the month, clamped for short months
+  const prevMonth = new Date(now.getFullYear(), now.getMonth() - (back + 1), 1);
+  const daysIn = new Date(prevMonth.getFullYear(), prevMonth.getMonth() + 1, 0).getDate();
+  const prevEnd = iso(new Date(prevMonth.getFullYear(), prevMonth.getMonth(), Math.min(now.getDate(), daysIn) + 1));
+  return { start, end, prevStart: iso(new Date(now.getFullYear(), now.getMonth() - (2 * back + 1), 1)), prevEnd };
 }
 
 const billed = (items, key) => (items || []).reduce((s, x) => s + (Number(x[key]) || 0), 0);

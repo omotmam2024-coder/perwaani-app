@@ -15,9 +15,15 @@ describe("overviewRange", () => {
     const r = overviewRange("3m", now);
     expect(r.start).toBe("2026-10-01");
     expect(r.prevStart).toBe("2026-07-01");
-    expect(r.prevEnd).toBe("2026-10-01");
+    expect(r.prevEnd).toBe("2026-09-23");
   });
-  it("1y", () => expect(overviewRange("1y", now).start).toBe("2026-01-01"));
+  it("6m", () => expect(overviewRange("6m", now)).toEqual({ start: "2026-07-01", end: "2026-12-23", prevStart: "2026-01-01", prevEnd: "2026-06-23" }));
+  it("1y", () => expect(overviewRange("1y", now)).toEqual({ start: "2026-01-01", end: "2026-12-23", prevStart: "2025-01-01", prevEnd: "2025-12-23" }));
+  it("3m across a year boundary", () => {
+    const r = overviewRange("3m", new Date(2026, 1, 10));
+    expect([r.start, r.prevStart, r.prevEnd]).toEqual(["2025-12-01", "2025-09-01", "2025-11-11"]);
+  });
+  it("3m clamps a 31st to a short month", () => expect(overviewRange("3m", new Date(2026, 4, 31)).prevEnd).toBe("2026-03-01"));
   it("clamps previous month", () => expect(overviewRange("1m", new Date(2026, 2, 31)).prevEnd).toBe("2026-03-01"));
   it("lists ranges", () => expect(RANGES.map(r => r.id)).toEqual(["1m", "3m", "6m", "1y"]));
 });

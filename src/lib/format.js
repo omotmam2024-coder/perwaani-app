@@ -26,7 +26,7 @@ export const niceDate = d => {
   const m = /^(\d{4})-(\d{2})-(\d{2})/.exec(d || "");
   if (!m) return "—";
   const mo = Number(m[2]), day = Number(m[3]);
-  return mo >= 1 && mo <= 12 && day >= 1 && day <= 31 ? `${day} ${MON[mo - 1]} ${m[1]}` : d;
+  return mo >= 1 && mo <= 12 && day >= 1 && day <= new Date(Number(m[1]), mo, 0).getDate() ? `${day} ${MON[mo - 1]} ${m[1]}` : d;
 };
 
 export const OWED_EPS = 0.0001;

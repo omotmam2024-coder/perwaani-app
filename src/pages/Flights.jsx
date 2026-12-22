@@ -1,6 +1,6 @@
 import { useState } from "react";
 import { ConfirmModal, Drawer, Field, Icon, PageHead, SaveButton, ctl } from "../components/ui";
-import { fmt, uid } from "../lib/format";
+import { fmt, niceDate, uid, usd } from "../lib/format";
 import { flightFromDB, flightLoad, flightProfit, flightToDB, loadCandidates, unflown } from "../lib/flights";
 import { sb } from "../lib/supabase";
 import { V } from "../lib/validate";
@@ -12,17 +12,7 @@ const KINDS = [
   { key: "bookings", label: "Bookings", dateKey: "bookingDate", amountKey: "total", cur: "$" },
 ];
 
-// $ amounts: two decimals only when not whole
-export const usd = n => {
-  const v = Number(n) || 0;
-  const r = Math.round(v * 100) / 100;
-  if (r === 0) return "$0";
-  const s = Math.abs(r).toLocaleString("en-US", { minimumFractionDigits: Number.isInteger(r) ? 0 : 2, maximumFractionDigits: 2 });
-  return `${r < 0 ? "-" : ""}$${s}`;
-};
 const plural = (n, one, many) => `${n} ${n === 1 ? one : many}`;
-const MONTHS = ["Jan", "Feb", "Mar", "Apr", "May", "Jun", "Jul", "Aug", "Sep", "Oct", "Nov", "Dec"];
-const niceDate = d => { const m = /^(\d{4})-(\d{2})-(\d{2})/.exec(d || ""); return m ? `${Number(m[3])} ${MONTHS[Number(m[2]) - 1]} ${m[1]}` : "—"; };
 const loadText = p => { const n = p.counts.tickets + p.counts.bookings; return `${p.counts.cargo} cargo · ${plural(n, "passenger", "passengers")}`; };
 const ssp = n => `SSP ${fmt(n)}`;
 

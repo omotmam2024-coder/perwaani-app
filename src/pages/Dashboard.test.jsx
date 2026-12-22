@@ -112,7 +112,7 @@ test('an attention item opens its page', async () => {
   const onNavigate = vi.fn();
   render(<Dashboard {...base} onNavigate={onNavigate} flights={[fl({ rateSspPerUsd: null })]} />);
   expect(screen.getByText('1 flight needs a rate')).toBeInTheDocument();
-  await userEvent.click(screen.getAllByRole('button', { name: 'Open' })[0]);
+  await userEvent.click(screen.getByRole('button', { name: 'Open: 1 flight needs a rate' }));
   expect(onNavigate).toHaveBeenCalledWith('flights');
 });
 
@@ -171,4 +171,12 @@ test('no chip with no flights, an empty current range, or a zero difference', ()
   r2.unmount();
   render(<Dashboard {...base} flights={[fl(), fl({ id: 'f2', flightDate: '2026-11-10' })]} />);
   expect(document.querySelector('.chg')).toBeNull();
+});
+
+test('shows a note when flights in the range have no rate', () => {
+  const { unmount } = render(<Dashboard {...base} flights={[fl({ rateSspPerUsd: null }), fl({ id: 'f2', rateSspPerUsd: null })]} />);
+  expect(screen.getByText('Costs include 2 flights without a rate.')).toBeInTheDocument();
+  unmount();
+  render(<Dashboard {...base} flights={[fl({ rateSspPerUsd: null })]} />);
+  expect(screen.getByText('Costs include 1 flight without a rate.')).toBeInTheDocument();
 });

@@ -414,6 +414,7 @@ td.date { white-space: nowrap; font-variant-numeric: tabular-nums; color: var(--
 .ov-sub { display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: 12px 20px; margin: 0; padding: 14px 0; border-top: 1px solid var(--rule-soft); border-bottom: 1px solid var(--rule-soft); }
 .ov-sub dt { font-size: 12px; color: var(--muted); font-weight: 600; }
 .ov-sub dd { margin: 2px 0 0; font-size: 16px; font-weight: 700; font-variant-numeric: tabular-nums; overflow-wrap: anywhere; }
+.ov-sub-note { margin: -6px 0 0; font-size: 12px; color: var(--muted); }
 .ov-chart { width: 100%; min-width: 0; }
 .lc { padding: 4px 0 26px 44px; }
 .lc-plot { position: relative; }

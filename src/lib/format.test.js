@@ -17,5 +17,11 @@ describe("niceDate", () => {
     expect(niceDate("2026-00-05")).toBe("2026-00-05");
     expect(niceDate("2026-12-00")).toBe("2026-12-00");
   });
+  it("checks the day against the real month length", () => {
+    expect(niceDate("2026-02-30")).toBe("2026-02-30");
+    expect(niceDate("2026-02-28")).toBe("28 Feb 2026");
+    expect(niceDate("2028-02-29")).toBe("29 Feb 2028");
+    expect(niceDate("2026-04-31")).toBe("2026-04-31");
+  });
   it("dashes bad input", () => { expect(niceDate("")).toBe("—"); expect(niceDate(undefined)).toBe("—"); });
 });

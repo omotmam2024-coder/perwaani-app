@@ -142,6 +142,7 @@ export function Dashboard({ cargo, tickets, bookings, transfers = [], flights = 
             <div><dt>Flights</dt><dd>{sum.count}</dd></div>
             <div><dt>Rate needed</dt><dd>{sum.unrated}</dd></div>
           </dl>
+          {sum.unrated > 0 && <p className="ov-sub-note">Costs include {sum.unrated} {sum.unrated === 1 ? "flight" : "flights"} without a rate.</p>}
           {sum.rated > 0 ? (
             <div className="ov-chart"><LineChart points={series} format={usd} label={chartLabel}/></div>
           ) : (
@@ -201,7 +202,7 @@ export function Dashboard({ cargo, tickets, bookings, transfers = [], flights = 
             {attention.map(it => (
               <div key={it.id} className="ov-att">
                 <div className="ov-att-text"><div className="ov-att-title">{it.title}</div><div className="ov-att-detail">{it.detail}</div></div>
-                {it.page && <button type="button" className="btn btn-secondary btn-sm" onClick={() => onNavigate(it.page)}>Open</button>}
+                {it.page && <button type="button" className="btn btn-secondary btn-sm" aria-label={`Open: ${it.title}`} onClick={() => onNavigate(it.page)}>Open</button>}
               </div>
             ))}
           </div>
