@@ -99,7 +99,7 @@ export function Flights({ flights, cargo, tickets, bookings, setFlights, setCarg
     const l = flightLoad(f, data);
     setDraft({ ...f, hireUsd: f.hireUsd || "", otherCostsUsd: f.otherCostsUsd || "", rateSspPerUsd: f.rateSspPerUsd ?? "" });
     setSel({ cargo: new Set(l.cargo.map(x => x.id)), tickets: new Set(l.tickets.map(x => x.id)), bookings: new Set(l.bookings.map(x => x.id)) });
-    setSaved(true); setDateError(""); setShowForm(true);
+    setSaved(true); setDateError(""); setCostErrors({}); setShowForm(true);
   };
   const close = () => setShowForm(false);
 
