@@ -9,7 +9,10 @@ const curSort = (a, b) => curRank(a) - curRank(b) || a.localeCompare(b);
 function moneyHTML(map) {
   const parts = Object.keys(map || {}).sort(curSort).map(c => {
     const n = Number(map[c]);
-    return `${esc(c)} ${fmt(Number.isFinite(n) ? n : 0)}`;
+    const v = Number.isFinite(n) ? n : 0;
+    // "$" amounts: whole numbers bare, otherwise exactly 2 decimals
+    const shown = c === "$" ? v.toLocaleString("en-US", { minimumFractionDigits: Number.isInteger(v) ? 0 : 2, maximumFractionDigits: 2 }) : fmt(v);
+    return `${esc(c)} ${shown}`;
   });
   return parts.length ? parts.join("<br>") : `<span class="rp-zero">0</span>`;
 }
@@ -64,7 +67,7 @@ function sectionHTML(sec) {
   const rows = sec.rows || [];
   if (sec.kind === "records") {
     const note = rows.length && sec.note ? `<p class="rp-note">${esc(sec.note)}</p>` : "";
-    return `<section class="rp-section">${h}${rows.length ? tableHTML(sec.columns, rows, sec.totals) : EMPTY}${note}</section>`;
+    return `<section class="rp-section">${h}${rows.length ? tableHTML(sec.columns, rows, sec.totals) : sec.empty ? `<p class="rp-empty">${esc(sec.empty)}</p>` : EMPTY}${note}</section>`;
   }
   if (sec.kind === "breakdown") {
     const any = rows.some(r => Number(r.count) > 0);

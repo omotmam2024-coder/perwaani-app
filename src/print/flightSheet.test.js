@@ -16,8 +16,9 @@ test("sheet has the summary, load and costs", () => {
   const big = { ...data, tickets: [{ ...data.tickets[0], fees: 0 }], bookings: [{ ...data.bookings[0], total: 0 }] };
   const r = buildFlightReport(flight, big);
   expect(r.title).toBe("Flight sheet");
-  expect(r.periodLabel).toBe("Sunday 20 December 2026 · Juba → Pochalla · 5Y-<ABC>");
+  expect(r.periodLabel).toBe("20 Dec 2026 · Juba → Pochalla");
   const sum = sec(r, "figures", "Summary").items;
+  expect(sum[0]).toMatchObject({ label: "Plane / operator", value: "5Y-<ABC>" });
   expect(sum.find(i => i.label === "Profit $").value).toEqual({ $: 150 });
   expect(sum.find(i => i.label === "Rate").value).toBe("1 $ = 1,000 SSP");
   expect(sec(r, "records", "Cargo").rows).toHaveLength(1);
@@ -49,4 +50,20 @@ test("printFlightSheet sends the sheet to the print window", () => {
   expect(printInNewWindow).toHaveBeenCalledTimes(1);
   expect(printInNewWindow.mock.calls[0][0]).toContain("Printed by Amira");
   expect(printInNewWindow.mock.calls[0][1]).toBe(REPORT_STYLES);
+});
+
+test("passenger money and refs, with non-zero amounts", () => {
+  const d = { ...data,
+    tickets: [{ ...data.tickets[0], fees: 250.5, amountPaid: 100 }],
+    bookings: [{ ...data.bookings[0], total: 400 }] };
+  const rows = sec(buildFlightReport(flight, d), "records", "Passengers");
+  expect(rows.rows[0]).toMatchObject({ type: "Ticket", ref: "#7", billed: { $: 250.5 }, paid: { $: 100 }, owed: { $: 150.5 } });
+  expect(rows.rows[1]).toMatchObject({ type: "Booking", ref: "BK1", billed: { $: 400 }, paid: { $: 400 }, owed: { $: 0 } });
+  expect(rows.totals.cells.billed).toEqual({ $: 650.5 });
+});
+
+test("empty load shows its own text", () => {
+  const html = buildReportHTML(buildFlightReport(flight, {}));
+  expect(html).toContain("No cargo on this flight.");
+  expect(html).toContain("No passengers on this flight.");
 });

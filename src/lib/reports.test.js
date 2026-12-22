@@ -273,7 +273,7 @@ describe("final review fixes", () => {
 });
 
 describe("flights report", () => {
-  const fl = (o) => ({ id: o.id, flightDate: o.date || "2026-12-22", route: "Juba → Pochalla", operator: o.op || "Air One", hireUsd: o.hire ?? 100, otherCostsUsd: 0, otherCostsNote: "", rateSspPerUsd: o.rate === undefined ? 1000 : o.rate });
+  const fl = (o) => ({ id: o.id, flightDate: "date" in o ? o.date : "2026-12-22", route: "Juba → Pochalla", operator: o.op || "Air One", hireUsd: o.hire ?? 100, otherCostsUsd: 0, otherCostsNote: "", rateSspPerUsd: o.rate === undefined ? 1000 : o.rate });
   const cg = (id, flightId, amount) => ({ id, flightId, receivingDate: "2026-12-20", description: "Box", senderName: "A", receiverName: "B", amount, amountPaid: "" });
   const data = {
     ...empty,
@@ -287,11 +287,12 @@ describe("flights report", () => {
     expect(rec.rows).toHaveLength(2);
     expect(rec.totals.cells.profit).toEqual({ $: 200 });
     expect(rec.totals.cells.income).toEqual({ $: 300 });
+    expect(rec.totals.cells.costs).toEqual({ $: 200 });
     const bad = rec.rows.find(x => x.plane.includes("Air Two"));
     expect(bad.income).toBe("Rate needed");
     expect(bad.profit).toBe("Rate needed");
     expect(bad.costs).toEqual({ $: 100 });
-    expect(r.notes).toContain("1 flight without a rate is not counted in $ totals.");
+    expect(r.notes).toContain("1 flight has no rate: its costs are counted, but its income and profit are not.");
   });
   it("weekly: breakdown row for the day and a flights list", () => {
     const r = buildReport("flights", "weekly", "2026-12-22", data, TODAY);
@@ -318,5 +319,46 @@ describe("flights report", () => {
     const r = buildReport("flights", "daily", "2026-12-21", data, TODAY);
     expect(sec(r, "records")[0].rows).toHaveLength(0);
     expect(r.notes).toEqual([]);
+  });
+  it("an all-unrated group shows Rate needed with real costs, never $0", () => {
+    const d = { ...data, flights: [data.flights[1]] };
+    const day = buildReport("flights", "daily", "2026-12-22", d, TODAY);
+    const t = sec(day, "records")[0].totals.cells;
+    expect(t.income).toBe("Rate needed");
+    expect(t.profit).toBe("Rate needed");
+    expect(t.costs).toEqual({ $: 100 });
+    const wk = buildReport("flights", "weekly", "2026-12-22", d, TODAY);
+    const b = sec(wk, "breakdown")[0];
+    const row = b.rows.find(x => x.period.startsWith("Tue"));
+    expect([row.income, row.profit, row.costs, row.count]).toEqual(["Rate needed", "Rate needed", { $: 100 }, "1"]);
+    expect(b.totals.cells.profit).toBe("Rate needed");
+    expect(b.rows.find(x => x.period.startsWith("Mon")).income).toEqual({ $: 0 });
+    const mo = buildReport("flights", "monthly", "2026-12-01", d, TODAY);
+    const items = sec(mo, "figures")[0].items;
+    expect(items.find(i => i.label === "Income $").value).toBe("Rate needed");
+    expect(items.find(i => i.label === "Costs $").value).toEqual({ $: 100 });
+    expect(day.notes[0]).toBe("1 flight has no rate: its costs are counted, but its income and profit are not.");
+    expect(buildReport("flights", "daily", "2026-12-22", { ...d, flights: [d.flights[0], { ...d.flights[0], id: "F3" }] }, TODAY).notes[0]).toMatch(/^2 flights have no rate: their costs/);
+  });
+  it("a flight with a blank date is left out and noted", () => {
+    const d = { ...data, flights: [...data.flights, fl({ id: "F9", date: "" })] };
+    const r = buildReport("flights", "daily", "2026-12-22", d, TODAY);
+    expect(sec(r, "records")[0].rows).toHaveLength(2);
+    expect(r.notes).toContain("1 flight without a date is not included.");
+  });
+  it("report HTML for an all-unrated day has Rate needed and no $0 income/profit", async () => {
+    const { buildReportHTML } = await import("../print/reportHTML");
+    const r = buildReport("flights", "daily", "2026-12-22", { ...data, flights: [data.flights[1]] }, TODAY);
+    const html = buildReportHTML(r);
+    expect(html).toContain("Rate needed");
+    expect(html).not.toContain("$ 0");
+    expect(html).not.toContain("$0");
+  });
+  it("rounds $ to cents", async () => {
+    const { buildReportHTML } = await import("../print/reportHTML");
+    const d = { ...empty, flights: [fl({ id: "F1", rate: 3000 })], cargo: [cg("c1", "F1", 8885000)] };
+    const html = buildReportHTML(buildReport("flights", "daily", "2026-12-22", d, TODAY));
+    expect(html).toContain("$ 2,961.67");
+    expect(html).not.toContain("2,961.667");
   });
 });

@@ -286,7 +286,9 @@ const SIGN = { kind: "signatures", labels: ["Prepared by", "Checked by"] };
 // $ figures need a usable rate; without one they are the string "Rate needed", never 0.
 export const RATE_NEEDED = "Rate needed";
 export const rateText = rate => (rate ? `1 $ = ${fmt(rate)} SSP` : "Not set");
-export const usdCell = n => (n == null ? RATE_NEEDED : cell("$", n));
+export const round2 = n => Math.round(n * 100) / 100;
+export const usdAmt = n => cell("$", round2(n));
+export const usdCell = n => (n == null ? RATE_NEEDED : usdAmt(n));
 const FLIGHT_COLS = [L("date", "Date"), L("plane", "Plane / operator"), L("load", "Load"), R("cargoSsp", "Cargo SSP"), L("rate", "Rate"), R("income", "Income $"), R("costs", "Costs $"), R("profit", "Profit $")];
 const FLIGHT_BREAK_COLS = [L("period", "Period"), R("count", "Flights"), R("income", "Income $"), R("costs", "Costs $"), R("profit", "Profit $")];
 const plural = (n, one, many) => `${n} ${n === 1 ? one : many}`;
@@ -304,21 +306,24 @@ function flightRow(e) {
     date: e.date || "", plane: [s(f.operator) || "—", s(f.route)].filter(Boolean).join(" · "),
     load: `${p.counts.cargo} cargo · ${plural(pax, "passenger", "passengers")}`,
     cargoSsp: cell("SSP", p.cargoSsp.billed), rate: rateText(p.rate),
-    income: usdCell(p.incomeUsd), costs: cell("$", p.costsUsd), profit: usdCell(p.profitUsd),
+    income: usdCell(p.incomeUsd), costs: usdAmt(p.costsUsd), profit: usdCell(p.profitUsd),
   };
 }
-// Totals count flights with a rate only.
+// Costs count every flight; income and profit count flights with a rate only.
+// A group that has flights but none with a rate shows "Rate needed", not $0.
 function flightTotals(entries) {
   const rated = entries.filter(e => e.profit.profitUsd != null);
-  const sum = k => rated.reduce((t, e) => t + e.profit[k], 0);
-  return { income: sum("incomeUsd"), costs: sum("costsUsd"), profit: sum("profitUsd"), rated: rated.length };
+  const sum = (list, k) => list.reduce((t, e) => t + e.profit[k], 0);
+  return { income: sum(rated, "incomeUsd"), costs: sum(entries, "costsUsd"), profit: sum(rated, "profitUsd"), rated: rated.length, count: entries.length };
 }
+const incomeCell = t => (t.count > 0 && t.rated === 0 ? RATE_NEEDED : usdAmt(t.income));
+const profitCell = t => (t.count > 0 && t.rated === 0 ? RATE_NEEDED : usdAmt(t.profit));
 function flightsReport(period, anchorISO, data, todayISO) {
   const p = reportPeriod(period, anchorISO, todayISO);
   const all = flightEntries(data.flights, data);
-  const entries = all.filter(e => inRange(e.date, p.start, p.end));
+  const entries = all.filter(e => e.date && inRange(e.date, p.start, p.end));
   const t = flightTotals(entries);
-  const totals = { label: "Total", cells: { income: cell("$", t.income), costs: cell("$", t.costs), profit: cell("$", t.profit) } };
+  const totals = { label: "Total", cells: { income: incomeCell(t), costs: usdAmt(t.costs), profit: profitCell(t) } };
   const rows = entries.map(flightRow);
   const sections = [];
   if (period === "daily") {
@@ -329,14 +334,14 @@ function flightsReport(period, anchorISO, data, todayISO) {
       const pt = flightTotals(prev);
       const chg = k => (t.rated && pt.rated ? pctChange(t[k], pt[k]) : null);
       sections.push({ kind: "figures", title: figuresTitle(p, todayISO), items: [
-        { label: "Income $", value: cell("$", t.income), change: chg("income") },
-        { label: "Costs $", value: cell("$", t.costs), change: chg("costs") },
-        { label: "Profit $", value: cell("$", t.profit), change: chg("profit") },
+        { label: "Income $", value: incomeCell(t), change: chg("income") },
+        { label: "Costs $", value: usdAmt(t.costs), change: chg("costs") },
+        { label: "Profit $", value: profitCell(t), change: chg("profit") },
       ] });
     }
     const brow = (label, list) => {
       const x = flightTotals(list);
-      return { period: label, count: String(list.length), income: cell("$", x.income), costs: cell("$", x.costs), profit: cell("$", x.profit) };
+      return { period: label, count: String(list.length), income: incomeCell(x), costs: usdAmt(x.costs), profit: profitCell(x) };
     };
     const { period: _p, count, ...cells } = brow("Total", entries);
     sections.push({ kind: "breakdown", title: `By ${period === "weekly" ? "day" : "week"}`, columns: FLIGHT_BREAK_COLS,
@@ -347,9 +352,9 @@ function flightsReport(period, anchorISO, data, todayISO) {
   sections.push(SIGN);
   const notes = [];
   const noRate = entries.length - t.rated;
-  if (noRate) notes.push(`${plural(noRate, "flight without a rate is", "flights without a rate are")} not counted in $ totals.`);
+  if (noRate) notes.push(noRate === 1 ? "1 flight has no rate: its costs are counted, but its income and profit are not." : `${noRate} flights have no rate: their costs are counted, but their income and profit are not.`);
   const undated = all.filter(e => !e.date).length;
-  if (undated) notes.push(`${undated} ${undated === 1 ? "record without a date is" : "records without a date are"} not included.`);
+  if (undated) notes.push(`${plural(undated, "flight without a date is", "flights without a date are")} not included.`);
   const periodName = REPORT_PERIODS.find(x => x.id === period)?.label || period;
   return { type: "flights", period, title: `Flights report — ${periodName}`, periodLabel: p.label, notes, sections };
 }
