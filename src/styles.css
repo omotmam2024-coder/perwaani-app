@@ -601,7 +601,9 @@ button.gsearch-end:hover { color: var(--ink); background: var(--surface-2); }
   .chart-inner { min-width: 600px; }
   .col-type, .col-date, .col-ref { display: none; }
   .type-icon.type-inline { display: inline-grid; }
-  .who-wrap { min-width: 0; max-width: 150px; }
+  .who-wrap { min-width: 0; max-width: 120px; }
+  .dash-row .table-wrap th, .dash-row .table-wrap td { padding-left: 8px; padding-right: 8px; }
+  .dash-row .table-wrap td.amt { white-space: normal; }
   .who-wrap .who, .who-wrap .who-sub { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
   .dash-tools { width: 100%; }
   .dash-tools > .segmented { width: 100%; }
