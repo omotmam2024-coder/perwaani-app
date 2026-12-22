@@ -16,7 +16,7 @@ test('PERIODS lists the four switches', () => {
 describe('periodRange', () => {
   test('month and all', () => {
     expect(periodRange('month', now)).toEqual({
-      start: '2026-12-01', end: '2026-12-23', prevStart: '2026-11-01', prevEnd: '2026-12-01',
+      start: '2026-12-01', end: '2026-12-23', prevStart: '2026-11-01', prevEnd: '2026-11-23',
     });
     expect(periodRange('all', now)).toBeNull();
   });
@@ -24,7 +24,12 @@ describe('periodRange', () => {
     const r = periodRange('3m', now);
     expect(r.start).toBe('2026-10-01');
     expect(r.prevStart).toBe('2026-07-01');
-    expect(r.prevEnd).toBe('2026-10-01');
+    expect(r.end).toBe('2026-12-23');
+    expect(r.prevEnd).toBe('2026-09-23');
+  });
+  test('the previous window is clamped to the shorter month', () => {
+    const r = periodRange('month', new Date('2026-03-31T12:00:00'));
+    expect(r).toMatchObject({ prevStart: '2026-02-01', prevEnd: '2026-03-01' });
   });
   test('today', () => {
     expect(periodRange('today', now)).toEqual({
@@ -56,6 +61,10 @@ describe('toEntries', () => {
     expect(by('Ticket')).toMatchObject({ group: 'travel', cur: '$', revenue: 50, owed: 0, page: 'ticketing' });
     expect(by('Booking')).toMatchObject({ group: 'travel', revenue: 80, owed: 60, page: 'bookings', date: null });
     expect(by('Transfer')).toMatchObject({ group: 'transfer', cur: 'ETB', revenue: 10, owed: 60, page: 'transfers', status: 'Waiting' });
+  });
+  test('USD transfers fold into the $ line', () => {
+    const [e] = toEntries({ transfers: [{ id: 'u', date: '2026-12-03', sentCurrency: 'USD', amountSent: 100, fee: 5, amountPaid: 0, status: 'Waiting' }] });
+    expect(e.cur).toBe('$');
   });
 });
 

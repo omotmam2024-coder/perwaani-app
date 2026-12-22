@@ -394,6 +394,8 @@ td.date { white-space: nowrap; font-variant-numeric: tabular-nums; color: var(--
 .kpi-main { display: flex; flex-direction: column; align-items: flex-start; gap: 6px; min-width: 0; }
 .kpi-fig { font-stretch: 125%; font-weight: 700; font-size: clamp(20px, 1.9vw, 28px); line-height: 1.1; letter-spacing: -0.01em; font-variant-numeric: tabular-nums; white-space: nowrap; }
 .kpi-fig .cur, .kpi-line .cur { font-size: 13px; font-weight: 600; color: var(--muted); margin-right: 6px; letter-spacing: 0.02em; }
+.kpi-fig { min-width: 0; }
+.kpi-fig.long { font-size: clamp(18px, 1.5vw, 22px); }
 .kpi-fig.settled { color: var(--paid); font-size: 22px; }
 .kpi-fig.none { color: var(--muted); font-size: 18px; font-stretch: 100%; }
 .kpi-line { font-stretch: 125%; font-weight: 700; font-size: 18px; line-height: 1.25; font-variant-numeric: tabular-nums; }

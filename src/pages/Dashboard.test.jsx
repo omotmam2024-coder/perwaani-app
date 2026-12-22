@@ -59,3 +59,21 @@ test('an owed ETB transfer gets its own line', () => {
   expect(screen.getAllByText('ETB').length).toBeGreaterThan(0);
   expect(screen.getAllByText('520').length).toBeGreaterThan(0);
 });
+
+const tr = o => ({ id: 't1', ref: 'T-1', date: '2026-12-20', senderName: 'Lual', senderOffice: 'Juba', receiverOffice: 'Gambella', amountSent: 500, sentCurrency: 'SSP', fee: 20, payoutAmount: 500, payoutCurrency: 'SSP', amountPaid: 520, status: 'Waiting', ...o });
+
+test('a refunded transfer row shows its status, not Paid', () => {
+  render(<Dashboard {...base} transfers={[tr({ status: 'Refunded' })]} />);
+  expect(screen.getByText('Refunded')).toBeInTheDocument();
+  expect(screen.queryByText('Paid')).not.toBeInTheDocument();
+});
+
+test('a waiting transfer row shows the waiting label', () => {
+  render(<Dashboard {...base} transfers={[tr({ status: 'Waiting' })]} />);
+  expect(document.querySelector('.pill.partial')).toHaveTextContent('Waiting for pickup');
+});
+
+test('the inline type icon is labelled for small screens', () => {
+  render(<Dashboard {...base} transfers={[tr()]} />);
+  expect(screen.getAllByRole('img', { name: 'Transfer' }).length).toBeGreaterThan(0);
+});

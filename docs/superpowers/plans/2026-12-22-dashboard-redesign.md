@@ -39,7 +39,7 @@
 - Produces:
   - `toEntries({cargo, tickets, bookings, transfers}) -> Entry[]`. An `Entry` is `{kind:"Cargo"|"Ticket"|"Booking"|"Transfer", id, date:string|null, name, sub, group:"cargo"|"travel"|"transfer", cur, revenue:number, paid:number, owed:number, page:"cargo"|"ticketing"|"bookings"|"transfers", status?:string}`. For transfers, `revenue` is the fee, `cur` is `sentCurrency`, `owed` is `owedOf(t)` and `paid` is not used.
   - `PERIODS = [{id:"today",label:"Today"},{id:"month",label:"This month"},{id:"3m",label:"Last 3 months"},{id:"all",label:"All time"}]`
-  - `periodRange(id, now:Date) -> {start, end, prevStart, prevEnd}` as ISO `YYYY-MM-DD` strings, with `end` exclusive. Returns `null` for `"all"`. "month" means the calendar month and its previous month. "3m" means the last 3 calendar months including this one, and the 3 before them.
+  - `periodRange(id, now:Date) -> {start, end, prevStart, prevEnd}` as ISO `YYYY-MM-DD` strings, with `end` exclusive. Returns `null` for `"all"`. "month" means the calendar month and its previous month. "3m" means the last 3 calendar months including this one, and the 3 before them. The previous window is the same length as the current one (it ends on the same day-of-month, clamped to the shorter month).
   - `defaultPeriod(entries, now) -> id`: the first of today, month and 3m that has at least one dated entry, otherwise `"all"`
   - `periodTotals(entries, range|null) -> {cargo:{revenue,count}, travel:{revenue,count}, owed:{[cur]:number}, fees:{[cur]:number}}`. Owed is always all-time, because debts don't expire.
   - `pctChange(now:number, prev:number) -> number|null` (null when prev ≤ 0)

@@ -4,6 +4,7 @@ import { Icon, Route, TagId } from "../components/ui";
 import { PERIODS, defaultPeriod, monthlySeries, pctChange, periodRange, periodTotals, toEntries, topDebtors } from "../lib/dashboard";
 import { OWED_EPS, calcBal, calcPaid, fmt, money } from "../lib/format";
 import { owedOf, summarizeTransfers } from "../lib/transfers";
+import { TransferStatus } from "./Transfers";
 
 
 /* ══════════════════════════════════════════════
@@ -41,7 +42,10 @@ function Kpi({ icon, label, children, chip, note, spark }) {
   );
 }
 
-const Figure = ({ cur, value }) => <div className="kpi-fig"><span className="cur">{cur}</span>{fmt(value)}</div>;
+const Figure = ({ cur, value }) => {
+  const text = fmt(value);
+  return <div className={`kpi-fig${text.length > 12 ? " long" : ""}`}><span className="cur">{cur}</span>{text}</div>;
+};
 
 const pillFor = (owes, paid) => (!owes ? { cls: "paid", text: "Paid" } : paid ? { cls: "partial", text: "Part paid" } : { cls: "owed", text: "Owes" });
 
@@ -86,7 +90,7 @@ export function Dashboard({ cargo, tickets, bookings, transfers = [], transfersM
     ...cargo.map(r => ({ kind:"Cargo", key:r.id, ref:<span className="item-chip">{r.description||"Cargo"}</span>, name:r.senderName||"—", sub:r.receiverName?`to ${r.receiverName}`:"", amount:money("SSP", r.amount), pill:state(r.amount, r.amountPaid), date:r.receivingDate })),
     ...tickets.map(r => ({ kind:"Ticket", key:r.id, ref:<TagId>#{r.ticketNo}</TagId>, name:r.passengerName||"—", sub:<Route from={r.from} to={r.to}/>, amount:money("$", r.fees), pill:state(r.fees, r.amountPaid), date:r.date })),
     ...bookings.map(r => ({ kind:"Booking", key:r.id, ref:<TagId>{r.bookingId||"—"}</TagId>, name:r.passengerName||"—", sub:<Route from={r.from} to={r.to}/>, amount:money("$", r.total), pill:state(r.total, r.amountPaid), date:r.bookingDate })),
-    ...transfers.map(r => ({ kind:"Transfer", key:r.id, ref:<TagId>{r.ref}</TagId>, name:r.senderName||"—", sub:<Route from={r.senderOffice} to={r.receiverOffice} icon="transfer"/>, amount:money(r.payoutCurrency, r.payoutAmount), pill:pillFor(owedOf(r) > OWED_EPS, false), date:r.date })),
+    ...transfers.map(r => ({ kind:"Transfer", key:r.id, ref:<TagId>{r.ref}</TagId>, name:r.senderName||"—", sub:<Route from={r.senderOffice} to={r.receiverOffice} icon="transfer"/>, amount:money(r.payoutCurrency, r.payoutAmount), pill:pillFor(owedOf(r) > OWED_EPS, false), status:r.status, date:r.date })),
   ].sort((a, b) => new Date(b.date || 0) - new Date(a.date || 0)).slice(0, 8);
 
   const dateText = now.toLocaleDateString("en-GB", { weekday: "long", day: "numeric", month: "long", year: "numeric" });
@@ -119,7 +123,7 @@ export function Dashboard({ cargo, tickets, bookings, transfers = [], transfersM
           spark={travelSpark.some(v => v) && <span className="kpi-spark"><Sparkline values={travelSpark} label="Travel billed, last 6 months"/></span>}>
           <Figure cur="$" value={totals.travel.revenue}/>
         </Kpi>
-        <Kpi icon="invoice" label="Owed to Perwaani" note="Across all registers">
+        <Kpi icon="invoice" label="Owed to Perwaani" note="All time · all registers">
           {owed.length === 0 ? <div className="kpi-fig settled">All settled</div>
             : owed.map(([c, v]) => <div key={c} className="kpi-line owed"><span className="cur">{c}</span>{fmt(v)}</div>)}
         </Kpi>
@@ -181,9 +185,9 @@ export function Dashboard({ cargo, tickets, bookings, transfers = [], transfersM
                 <tr key={`${r.kind}-${r.key}`}>
                   <td className="col-type"><span className="type-cell"><span className="type-icon" title={r.kind}><Icon name={KIND_ICON[r.kind]} size={15}/></span><span className="muted">{r.kind}</span></span></td>
                   <td className="col-ref">{r.ref}</td>
-                  <td><span className="ref-cell"><span className="type-icon type-inline" title={r.kind}><Icon name={KIND_ICON[r.kind]} size={15}/></span><span className="who-wrap"><div className="who">{r.name}</div><div className="who-sub">{r.sub}</div></span></span></td>
+                  <td><span className="ref-cell"><span className="type-icon type-inline" role="img" aria-label={r.kind} title={r.kind}><Icon name={KIND_ICON[r.kind]} size={15}/></span><span className="who-wrap"><div className="who">{r.name}</div><div className="who-sub">{r.sub}</div></span></span></td>
                   <td className="date col-date">{r.date || "—"}</td>
-                  <td className="r amt">{r.amount}<div><span className={`pill ${r.pill.cls}`} style={{ marginTop: 4 }}>{r.pill.text}</span></div></td>
+                  <td className="r amt">{r.amount}<div style={{ marginTop: 4 }}>{r.kind === "Transfer" ? <><TransferStatus status={r.status}/>{r.pill.cls !== "paid" && <span className={`pill ${r.pill.cls}`} style={{ marginLeft: 4 }}>{r.pill.text}</span>}</> : <span className={`pill ${r.pill.cls}`}>{r.pill.text}</span>}</div></td>
                 </tr>
               ))}</tbody>
             </table></div>

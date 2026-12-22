@@ -44,7 +44,7 @@ export function toEntries({ cargo = [], tickets = [], bookings = [], transfers =
   for (const t of transfers) {
     out.push({
       kind: "Transfer", id: t.id, date: validDate(t.date), name: t.senderName, sub: t.receiverName || "",
-      group: "transfer", cur: t.sentCurrency || "SSP", revenue: Number(t.fee) || 0, paid: 0,
+      group: "transfer", cur: !t.sentCurrency ? "SSP" : t.sentCurrency === "USD" ? "$" : t.sentCurrency, revenue: Number(t.fee) || 0, paid: 0,
       owed: owedOf(t), page: "transfers", status: t.status,
     });
   }
@@ -58,9 +58,12 @@ export function periodRange(id, now) {
   if (id === "today") {
     return { start: iso(now), end, prevStart: iso(new Date(now.getFullYear(), now.getMonth(), now.getDate() - 1)), prevEnd: iso(now) };
   }
+  // the previous window has the same length: it ends on the same day-of-month, clamped to a shorter month
   const back = id === "3m" ? 2 : 0;
-  const start = monthStart(now, -back);
-  return { start, end, prevStart: monthStart(now, -back - (back + 1)), prevEnd: start };
+  const prevMonth = new Date(now.getFullYear(), now.getMonth() - back - 1, 1);
+  const daysIn = new Date(prevMonth.getFullYear(), prevMonth.getMonth() + 1, 0).getDate();
+  const prevEnd = iso(new Date(prevMonth.getFullYear(), prevMonth.getMonth(), Math.min(now.getDate(), daysIn) + 1));
+  return { start: monthStart(now, -back), end, prevStart: monthStart(now, -back - (back + 1)), prevEnd };
 }
 
 const inRange = (date, start, end) => !!date && date >= start && date < end;
