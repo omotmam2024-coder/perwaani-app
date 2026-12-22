@@ -12,5 +12,10 @@ describe("usd", () => {
 
 describe("niceDate", () => {
   it("formats", () => expect(niceDate("2026-12-23")).toBe("23 Dec 2026"));
+  it("returns invalid months and days unchanged", () => {
+    expect(niceDate("2026-13-01")).toBe("2026-13-01");
+    expect(niceDate("2026-00-05")).toBe("2026-00-05");
+    expect(niceDate("2026-12-00")).toBe("2026-12-00");
+  });
   it("dashes bad input", () => { expect(niceDate("")).toBe("—"); expect(niceDate(undefined)).toBe("—"); });
 });

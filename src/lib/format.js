@@ -22,7 +22,12 @@ export const usd = n => {
 
 const MON = ["Jan", "Feb", "Mar", "Apr", "May", "Jun", "Jul", "Aug", "Sep", "Oct", "Nov", "Dec"];
 // "2026-12-23" -> "23 Dec 2026"; anything else -> "—"
-export const niceDate = d => { const m = /^(\d{4})-(\d{2})-(\d{2})/.exec(d || ""); return m ? `${Number(m[3])} ${MON[Number(m[2]) - 1]} ${m[1]}` : "—"; };
+export const niceDate = d => {
+  const m = /^(\d{4})-(\d{2})-(\d{2})/.exec(d || "");
+  if (!m) return "—";
+  const mo = Number(m[2]), day = Number(m[3]);
+  return mo >= 1 && mo <= 12 && day >= 1 && day <= 31 ? `${day} ${MON[mo - 1]} ${m[1]}` : d;
+};
 
 export const OWED_EPS = 0.0001;
 

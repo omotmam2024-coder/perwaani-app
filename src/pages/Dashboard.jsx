@@ -65,7 +65,8 @@ export function Dashboard({ cargo, tickets, bookings, transfers = [], flights = 
   const noFlights = flights.length === 0;
   const headline = noFlights ? "No flights yet" : sum.count === 0 ? "No flights in this period" : sum.profitUsd == null ? "Rate needed" : usd(sum.profitUsd);
   const headClass = !noFlights && sum.count > 0 && sum.profitUsd != null ? (sum.profitUsd < 0 ? " neg" : "") : " plain";
-  const diff = sum.profitUsd != null && prevSum.profitUsd != null ? Math.round((sum.profitUsd - prevSum.profitUsd) * 100) / 100 : null;
+  const diffRaw = sum.rated > 0 && prevSum.rated > 0 && sum.profitUsd != null && prevSum.profitUsd != null ? Math.round((sum.profitUsd - prevSum.profitUsd) * 100) / 100 : null;
+  const diff = diffRaw === 0 ? null : diffRaw;
   const chartLabel = `Profit after plane hire, ${RANGES.find(r => r.id === rangeId).label}: ${series.map(p => `${p.label} ${usd(p.value)}`).join(", ")}`;
 
   const splitParts = [

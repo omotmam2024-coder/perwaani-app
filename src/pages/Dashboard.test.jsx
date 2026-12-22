@@ -161,3 +161,14 @@ test('latest activity shows nice dates and $ with no space', () => {
   expect(screen.getAllByText('15 Dec 2026').length).toBeGreaterThan(0);
   expect(screen.getAllByText('$200').length).toBeGreaterThan(0);
 });
+
+test('no chip with no flights, an empty current range, or a zero difference', () => {
+  const { unmount } = render(<Dashboard {...base} flights={[]} />);
+  expect(document.querySelector('.chg')).toBeNull();
+  unmount();
+  const r2 = render(<Dashboard {...base} flights={[fl({ flightDate: '2026-11-10' })]} />);
+  expect(document.querySelector('.chg')).toBeNull();
+  r2.unmount();
+  render(<Dashboard {...base} flights={[fl(), fl({ id: 'f2', flightDate: '2026-11-10' })]} />);
+  expect(document.querySelector('.chg')).toBeNull();
+});
