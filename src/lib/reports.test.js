@@ -136,3 +136,72 @@ describe("weekly and monthly", () => {
     expect(JSON.stringify(r)).not.toMatch(/NaN|undefined|Infinity/);
   });
 });
+
+describe("review fixes", () => {
+  it("non-numeric amounts never produce NaN", () => {
+    const data = { ...empty, cargo: [cargo({ id: 1, date: "2026-12-22", amount: "abc" })] };
+    for (const per of ["daily", "weekly", "monthly"]) {
+      const r = buildReport("cargo", per, "2026-12-22", data, TODAY);
+      expect(JSON.stringify(r)).not.toMatch(/NaN|undefined|Infinity|:null,"(?!change)/);
+      expect(JSON.stringify(r)).not.toMatch(/"(SSP|\$)":null/);
+    }
+    const rec = sec(buildReport("cargo", "daily", "2026-12-22", data, TODAY), "records")[0];
+    expect(rec.totals.cells.owed).toEqual({ SSP: 0 });
+  });
+  it("monthly has no signatures; daily and weekly do", () => {
+    expect(sec(buildReport("cargo", "monthly", "2026-12-10", empty, TODAY), "signatures")).toHaveLength(0);
+    expect(sec(buildReport("cargo", "weekly", "2026-12-10", empty, TODAY), "signatures")).toHaveLength(1);
+  });
+  it("a lone cancelled transfer adds no currency keys", () => {
+    const data = { ...empty, transfers: [tr({ id: 1, ref: "T1", sent: 100, cur: "ETB", fee: 5, payout: 100, pcur: "ETB", status: "Cancelled" })] };
+    const t = sec(buildReport("transfers", "daily", "2026-12-22", data, TODAY), "records")[0].totals.cells;
+    expect(Object.keys(t.sent)).toEqual([]);
+    expect(Object.keys(t.fee)).toEqual([]);
+    expect(Object.keys(t.payout)).toEqual([]);
+  });
+  it("top customers group by currency, then amount", () => {
+    const data = { ...empty,
+      tickets: [{ id: 1, ticketNo: 1, date: "2026-12-03", passengerName: "Dollar", fees: 5, amountPaid: "" }],
+      bookings: [{ id: 2, bookingId: "B", bookingDate: "2026-12-03", passengerName: "Big", total: 900, amountPaid: "" }] };
+    const top = sec(buildReport("ticketing", "monthly", "2026-12-10", data, TODAY), "list")[0];
+    expect(top.rows.map(r => r.name)).toEqual(["Big", "Dollar"]);
+    const mixed = { ...empty, transfers: [
+      tr({ id: 1, ref: "A", sent: 100, cur: "ETB", fee: 0, payout: 1, pcur: "SSP" }),
+      tr({ id: 2, ref: "B", sent: 5, cur: "SSP", fee: 0, payout: 1, pcur: "ETB" })] };
+    const t = sec(buildReport("transfers", "monthly", "2026-12-10", mixed, TODAY), "list")[0];
+    expect(t.rows.map(r => Object.keys(r.billed)[0])).toEqual(["SSP", "ETB"]);
+  });
+  it("refs sort numerically", () => {
+    const mk = (id, no) => ({ id, ticketNo: no, date: "2026-12-22", passengerName: "P", fees: 1, amountPaid: "" });
+    const data = { ...empty, tickets: [mk(1, 10), mk(2, 7)] };
+    const rec = sec(buildReport("ticketing", "daily", "2026-12-22", data, TODAY), "records")[0];
+    expect(rec.rows.map(r => r.ref)).toEqual(["#7", "#10"]);
+  });
+  it("USD maps to $ and cargo lists show the item as ref", () => {
+    const data = { ...empty, transfers: [tr({ id: 1, ref: "T", sent: 10, cur: "USD", fee: 1, payout: 10, pcur: "USD" })],
+      cargo: [cargo({ id: 1, date: "2026-12-22", amount: 100, paid: 0 })] };
+    const t = sec(buildReport("transfers", "daily", "2026-12-22", data, TODAY), "records")[0];
+    expect(t.totals.cells.sent).toEqual({ $: 10 });
+    expect(t.totals.cells.payout).toEqual({ $: 10 });
+    const l = sec(buildReport("cargo", "weekly", "2026-12-22", data, TODAY), "list")[0];
+    expect(l.rows[0].ref).toBe("Rice");
+  });
+  it("period edge cases", () => {
+    expect(reportPeriod("weekly", "2026-12-27", TODAY).start).toBe("2026-12-21");
+    const dec = reportPeriod("monthly", "2026-12-10", TODAY);
+    expect(dec.buckets.at(-1)).toMatchObject({ start: "2026-12-28", end: "2027-01-01", label: "28–31 Dec" });
+    const jan = reportPeriod("monthly", "2027-01-15", "2027-03-01");
+    expect(jan.prevStart).toBe("2026-12-01");
+    expect(jan.prevEnd).toBe("2027-01-01");
+    expect(reportPeriod("weekly", "2026-12-30", TODAY).label).toBe("Week of 28 Dec 2026 – 3 Jan 2027");
+  });
+  it("monthly transfers breakdown shows paid out per payout currency", () => {
+    const data = { ...empty, transfers: [
+      { ...tr({ id: 1, ref: "A", sent: 3500, cur: "SSP", fee: 10, payout: 100, pcur: "ETB", status: "Paid out" }), date: "2026-12-03" },
+      { ...tr({ id: 2, ref: "B", sent: 10, cur: "USD", fee: 1, payout: 10, pcur: "USD", status: "Paid out" }), date: "2026-12-04" },
+      { ...tr({ id: 3, ref: "C", sent: 50, cur: "SSP", fee: 1, payout: 5, pcur: "ETB" }), date: "2026-12-04" }] };
+    const b = sec(buildReport("transfers", "monthly", "2026-12-10", data, TODAY), "breakdown")[0];
+    expect(b.rows[0].payout).toEqual({ ETB: 100, $: 10 });
+    expect(b.rows[0].count).toBe("3");
+  });
+});

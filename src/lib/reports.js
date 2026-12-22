@@ -79,31 +79,35 @@ const num = v => (v === "" || v == null || isNaN(Number(v)) ? 0 : Number(v));
 const touch = (map, cur) => { if (!(cur in map)) map[cur] = 0; };
 const addTo = (map, cur, n) => { touch(map, cur); map[cur] += n; };
 const sumMaps = (rows, key) => { const m = {}; for (const r of rows) for (const [c, v] of Object.entries(r[key] || {})) addTo(m, c, v); return m; };
+const paidOf = (amount, amountPaid) => num(calcPaid(amount, amountPaid));
+const owedFrom = (amount, amountPaid) => Math.max(0, num(calcBal(amount, amountPaid)));
+const curOf = c => (!c ? "SSP" : c === "USD" ? "$" : c);
+const payCur = (x, e) => (x.payoutCurrency ? curOf(x.payoutCurrency) : e.cur);
 const cell = (cur, n) => ({ [cur]: n });
 
 // ── normalised entries: one shape for every record type ──
 // {date, ref, name, cur, billed, paid, owed, closed}; money fields are numbers in `cur`
 function cargoEntries(list) {
   return list.map(c => ({
-    date: validDate(c.receivingDate), ref: String(c.id ?? ""), name: c.senderName || "", cur: "SSP",
-    billed: num(c.amount), paid: calcPaid(c.amount, c.amountPaid), owed: Math.max(0, calcBal(c.amount, c.amountPaid)),
+    date: validDate(c.receivingDate), ref: c.description || "Cargo", name: c.senderName || "", cur: "SSP",
+    billed: num(c.amount), paid: paidOf(c.amount, c.amountPaid), owed: owedFrom(c.amount, c.amountPaid),
     raw: c, kind: "cargo",
   }));
 }
 function ticketingEntries(tickets, bookings) {
   const t = tickets.map(x => ({
     date: validDate(x.date), ref: x.ticketNo != null && x.ticketNo !== "" ? `#${x.ticketNo}` : "", name: x.passengerName || "", cur: "$",
-    billed: num(x.fees), paid: calcPaid(x.fees, x.amountPaid), owed: Math.max(0, calcBal(x.fees, x.amountPaid)), raw: x, kind: "Ticket",
+    billed: num(x.fees), paid: paidOf(x.fees, x.amountPaid), owed: owedFrom(x.fees, x.amountPaid), raw: x, kind: "Ticket",
   }));
   const b = bookings.map(x => ({
     date: validDate(x.bookingDate), ref: x.bookingId || "", name: x.passengerName || "", cur: "$",
-    billed: num(x.total), paid: calcPaid(x.total, x.amountPaid), owed: Math.max(0, calcBal(x.total, x.amountPaid)), raw: x, kind: "Booking",
+    billed: num(x.total), paid: paidOf(x.total, x.amountPaid), owed: owedFrom(x.total, x.amountPaid), raw: x, kind: "Booking",
   }));
   return [...t, ...b];
 }
 function transferEntries(list) {
   return list.map(x => {
-    const closed = CLOSED.has(x.status), cur = x.sentCurrency || "SSP";
+    const closed = CLOSED.has(x.status), cur = curOf(x.sentCurrency);
     return {
       date: validDate(x.date), ref: x.ref || "", name: x.senderName || "", cur, closed,
       billed: closed ? 0 : num(x.amountSent), fee: closed ? 0 : num(x.fee), owed: owedOf(x), paid: 0, raw: x, kind: "transfer",
@@ -124,7 +128,7 @@ const entriesFor = (type, data) =>
       : type === "transfers" ? transferEntries(data.transfers || [])
         : invoiceEntries(data.invoices || []);
 
-const byDateRef = (a, b) => (a.date || "").localeCompare(b.date || "") || String(a.ref).localeCompare(String(b.ref));
+const byDateRef = (a, b) => (a.date || "").localeCompare(b.date || "") || String(a.ref).localeCompare(String(b.ref), undefined, { numeric: true });
 const within = (entries, start, end) => entries.filter(e => inRange(e.date, start, end)).sort(byDateRef);
 
 // ── column sets ──
@@ -160,7 +164,7 @@ function recordRow(type, e) {
       subtotal: cell(e.cur, num(x.subtotal)), tax: cell(e.cur, num(x.tax)), total: cell(e.cur, e.billed), issuedBy: s(x.issued_by) };
   }
   return { ref: e.ref, date, parties: arrow(x.senderName, x.receiverName), route: arrow(x.senderOffice, x.receiverOffice),
-    sent: cell(e.cur, num(x.amountSent)), fee: cell(e.cur, num(x.fee)), payout: cell(x.payoutCurrency || e.cur, num(x.payoutAmount)),
+    sent: cell(e.cur, num(x.amountSent)), fee: cell(e.cur, num(x.fee)), payout: cell(payCur(x, e), num(x.payoutAmount)),
     status: statusLabel(x.status), receivedBy: s(x.receivedBy) };
 }
 
@@ -176,8 +180,9 @@ function totalsFor(type, entries) {
   if (type === "transfers") {
     cells.sent = m(); cells.fee = m(); cells.payout = m();
     for (const e of entries) {
+      if (e.closed) continue;
       addTo(cells.sent, e.cur, e.billed); addTo(cells.fee, e.cur, e.fee);
-      addTo(cells.payout, e.raw.payoutCurrency || e.cur, e.closed ? 0 : num(e.raw.payoutAmount));
+      addTo(cells.payout, payCur(e.raw, e), num(e.raw.payoutAmount));
     }
     return { label: "Total", cells };
   }
@@ -191,28 +196,29 @@ function breakdownRow(type, label, entries) {
   const row = { period: label, count: String(entries.length) };
   if (type === "transfers") {
     const payout = {};
-    for (const e of entries) if (e.raw.status === "Paid out") addTo(payout, e.raw.payoutCurrency || e.cur, num(e.raw.payoutAmount));
+    for (const e of entries) if (e.raw.status === "Paid out") addTo(payout, payCur(e.raw, e), num(e.raw.payoutAmount));
     return { ...row, sent: t.sent, fee: t.fee, payout };
   }
   return { ...row, ...t };
 }
 
-function breakdownSection(type, period, entries) {
+function breakdownSection(type, p, entries, periodId) {
   const kind = type === "invoices" ? "invoices" : type === "transfers" ? "transfers" : "money";
-  const rows = period.buckets.map(b => breakdownRow(type, b.label, entries.filter(e => inRange(e.date, b.start, b.end))));
+  const rows = p.buckets.map(b => breakdownRow(type, b.label, entries.filter(e => inRange(e.date, b.start, b.end))));
   const totalRow = breakdownRow(type, "Total", entries);
   const { period: _p, count, ...cells } = totalRow;
-  return { kind: "breakdown", title: `By ${period.buckets.length === 7 ? "day" : "week"}`, columns: BREAK_COLS[kind], rows, totals: { label: "Total", cells: { count, ...cells } } };
+  return { kind: "breakdown", title: `By ${periodId === "weekly" ? "day" : "week"}`, columns: BREAK_COLS[kind], rows, totals: { label: "Total", cells: { count, ...cells } } };
 }
 
 function owedListSection(type, title, entries, limit) {
   const owing = entries.filter(e => e.owed > OWED_EPS).sort((a, b) => b.owed - a.owed || byDateRef(a, b));
   const rows = (limit ? owing.slice(0, limit) : owing).map(e => ({
-    date: e.date || "", ref: e.kind === "cargo" ? "" : e.ref, name: e.name, owed: cell(e.cur, e.owed),
+    date: e.date || "", ref: e.ref, name: e.name, owed: cell(e.cur, e.owed),
   }));
   return { kind: "list", title, columns: [L("date", "Date"), L("ref", "Ref"), L("name", "Customer"), R("owed", "Owed")], rows };
 }
 
+const curRank = c => (c === "SSP" ? 0 : c === "$" ? 1 : 2);
 function topCustomers(type, entries, limit) {
   const map = new Map();
   for (const e of entries) {
@@ -221,7 +227,7 @@ function topCustomers(type, entries, limit) {
     const g = map.get(key) || { name: e.name, cur: e.cur, count: 0, billed: 0 };
     g.count += 1; g.billed += e.billed; map.set(key, g);
   }
-  const rows = [...map.values()].sort((a, b) => b.billed - a.billed || a.name.localeCompare(b.name)).slice(0, limit)
+  const rows = [...map.values()].sort((a, b) => curRank(a.cur) - curRank(b.cur) || a.cur.localeCompare(b.cur) || b.billed - a.billed || a.name.localeCompare(b.name)).slice(0, limit)
     .map(g => ({ name: g.name, count: String(g.count), billed: cell(g.cur, g.billed) }));
   return { kind: "list", title: "Top customers", columns: [L("name", "Customer"), R("count", "Count"), R("billed", "Billed")], rows };
 }
@@ -256,18 +262,17 @@ export function buildReport(type, period, anchorISO, data, todayISO) {
     });
     sections.push(SIGN);
   } else if (period === "weekly") {
-    sections.push(breakdownSection(type, p, entries));
+    sections.push(breakdownSection(type, p, entries, period));
     if (type !== "invoices") sections.push(owedListSection(type, "Largest amounts owed", entries, 5));
     sections.push(SIGN);
   } else {
     const prev = within(all, p.prevStart, p.prevEnd);
     sections.push(figuresSection(type, entries, prev));
-    sections.push(breakdownSection(type, p, entries));
+    sections.push(breakdownSection(type, p, entries, period));
     if (type !== "invoices") {
       sections.push(topCustomers(type, entries, 5));
       sections.push(owedListSection(type, "Still owed", entries));
     }
-    sections.push(SIGN);
   }
   const periodName = REPORT_PERIODS.find(x => x.id === period)?.label || period;
   return { type, period, title: `${name} report — ${periodName}`, periodLabel: p.label, sections };
