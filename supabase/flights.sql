@@ -106,9 +106,9 @@ begin
     raise exception 'Flight not found';
   end if;
 
-  p_cargo    := coalesce(p_cargo, '{}');
-  p_tickets  := coalesce(p_tickets, '{}');
-  p_bookings := coalesce(p_bookings, '{}');
+  p_cargo := coalesce(array_remove(p_cargo, null), '{}');
+  p_tickets := coalesce(array_remove(p_tickets, null), '{}');
+  p_bookings := coalesce(array_remove(p_bookings, null), '{}');
 
   -- Cargo
   update public.cargo set flight_id = null
