@@ -140,13 +140,12 @@ const pickLabels = (n, max = 5) => {
 export function LineChart({ points = [], format = String, label }) {
   const W = 800;
   const H = 260;
-  const left = 56;
+  const left = 8;
   const right = 16;
   const top = 14;
-  const bottom = 30;
+  const bottom = 10;
   const plotW = W - left - right;
   const plotH = H - top - bottom;
-  const text = { fill: 'var(--muted)', fontSize: 13 };
   const values = points.map((p) => Number(p.value) || 0);
   const max = Math.max(0, ...values);
   const min = Math.min(0, ...values);
@@ -158,41 +157,46 @@ export function LineChart({ points = [], format = String, label }) {
   const linePts = flat ? `${left},${y(values[0] || 0)} ${W - right},${y(values[0] || 0)}` : coords.join(' ');
   const baseY = y(0);
   const area = flat ? null : `${left},${baseY} ${linePts} ${W - right},${baseY}`;
-  const ticks = [max, (max + min) / 2, min];
+  const ticks = max === 0 && min === 0 ? [0] : [max, (max + min) / 2, min];
   const hasNeg = min < 0;
+  const labelIdx = pickLabels(points.length);
 
   return (
-    <svg viewBox={`0 0 ${W} ${H}`} role="img" aria-label={label} style={{ width: '100%', height: 'auto', display: 'block' }}>
-      <defs>
-        <linearGradient id="ov-area" x1="0" y1="0" x2="0" y2="1">
-          <stop offset="0%" stopColor="var(--cyan)" stopOpacity="0.28" />
-          <stop offset="100%" stopColor="var(--cyan)" stopOpacity="0.02" />
-        </linearGradient>
-      </defs>
-      {ticks.map((t, i) => (
-        <g key={i}>
-          <line x1={left} x2={W - right} y1={y(t)} y2={y(t)} stroke="var(--rule-soft)" strokeWidth="1" />
-          <text x={left - 8} y={y(t) + 4} textAnchor="end" style={text}>{compact(t)}</text>
-        </g>
-      ))}
-      {hasNeg && <line data-zero x1={left} x2={W - right} y1={baseY} y2={baseY} stroke="var(--owed)" strokeWidth="1.25" strokeDasharray="5 5" />}
-      {area && <polygon points={area} fill="url(#ov-area)" />}
-      <polyline points={linePts} fill="none" stroke="var(--cyan)" strokeWidth="2.5" strokeLinejoin="round" strokeLinecap="round" />
-      {!flat && (
-        <circle cx={x(values.length - 1)} cy={y(values[values.length - 1])} r="4.5" fill="var(--surface)" stroke="var(--cyan)" strokeWidth="2.5">
-          <title>{format(values[values.length - 1])}</title>
-        </circle>
-      )}
-      {pickLabels(points.length).map((i) => (
-        <text key={i} x={x(i)} y={H - 8} textAnchor={i === 0 && points.length > 1 ? 'start' : i === points.length - 1 && points.length > 1 ? 'end' : 'middle'} style={text}>
-          {points[i].label}
-        </text>
-      ))}
-    </svg>
+    <div className="lc">
+      <div className="lc-plot">
+        <svg viewBox={`0 0 ${W} ${H}`} role="img" aria-label={label} style={{ width: '100%', height: 'auto', display: 'block', overflow: 'visible' }}>
+          <defs>
+            <linearGradient id="ov-area" x1="0" y1="0" x2="0" y2="1">
+              <stop offset="0%" stopColor="var(--cyan)" stopOpacity="0.28" />
+              <stop offset="100%" stopColor="var(--cyan)" stopOpacity="0.02" />
+            </linearGradient>
+          </defs>
+          {ticks.map((t, i) => (
+            <line key={i} x1={left} x2={W - right} y1={y(t)} y2={y(t)} stroke="var(--rule-soft)" strokeWidth="1" />
+          ))}
+          {hasNeg && <line data-zero x1={left} x2={W - right} y1={baseY} y2={baseY} stroke="var(--owed)" strokeWidth="1.25" strokeDasharray="5 5" />}
+          {area && <polygon points={area} fill="url(#ov-area)" />}
+          <polyline points={linePts} fill="none" stroke="var(--cyan)" strokeWidth="2.5" strokeLinejoin="round" strokeLinecap="round" />
+          {!flat && (
+            <circle cx={x(values.length - 1)} cy={y(values[values.length - 1])} r="4.5" fill="var(--surface)" stroke="var(--cyan)" strokeWidth="2.5">
+              <title>{format(values[values.length - 1])}</title>
+            </circle>
+          )}
+        </svg>
+        {ticks.map((t, i) => (
+          <span key={`y${i}`} className="lc-y" aria-hidden="true" style={{ top: `${(y(t) / H) * 100}%` }}>{compact(t)}</span>
+        ))}
+        {labelIdx.map((i, k) => {
+          const edge = points.length > 1 && i === 0 ? ' first' : points.length > 1 && i === points.length - 1 ? ' last' : '';
+          const opt = labelIdx.length > 3 && k % 2 === 1 && k !== labelIdx.length - 1 ? ' lc-opt' : '';
+          return <span key={`x${i}`} className={`lc-x${edge}${opt}`} aria-hidden="true" style={{ left: `${(x(i) / W) * 100}%` }}>{points[i].label}</span>;
+        })}
+      </div>
+    </div>
   );
 }
 
-const TONES = { navy: 'var(--navy)', cyan: 'var(--cyan)', gold: '#e0b400' };
+const TONES = { navy: 'var(--navy)', cyan: 'var(--cyan)', gold: 'var(--gold)' };
 
 export function Ring({ parts = [], center, label }) {
   const S = 160;
@@ -226,7 +230,7 @@ export function Ring({ parts = [], center, label }) {
         return el;
       })}
       {center != null && center !== '' && (
-        <text x={S / 2} y={S / 2 + 5} textAnchor="middle" style={{ fill: 'var(--ink)', fontSize: 15, fontWeight: 700 }}>{center}</text>
+        <text x={S / 2} y={S / 2 + 5} textAnchor="middle" style={{ fill: 'var(--ink)', fontSize: 13, fontWeight: 700 }}>{center}</text>
       )}
     </svg>
   );

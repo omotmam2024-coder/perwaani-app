@@ -133,3 +133,31 @@ test('the ring shows the income split', () => {
   expect(screen.getByText('Where flight income comes from')).toBeInTheDocument();
   expect(document.querySelector('.ov-legend')).toHaveTextContent('Cargo');
 });
+
+test('flights outside the range say No flights in this period, not $0', () => {
+  render(<Dashboard {...base} flights={[fl({ flightDate: '2026-05-01' })]} />);
+  const fig = document.querySelector('.ov-fig');
+  expect(fig).toHaveTextContent('No flights in this period');
+  expect(fig).toHaveClass('plain');
+});
+
+test('the change chip shows the $ difference against the last period', () => {
+  const flights = [fl(), fl({ id: 'f2', flightDate: '2026-11-10', hireUsd: 1000 })];
+  render(<Dashboard {...base} {...loaded} flights={flights} />);
+  expect(document.querySelector('.chg.up')).toHaveTextContent('▲ $1,611.67 vs last period');
+});
+
+test('the chip is red when profit fell, and hidden when a side is unrated', () => {
+  const down = [fl(), fl({ id: 'f2', flightDate: '2026-11-10', hireUsd: 0 })];
+  const { unmount } = render(<Dashboard {...base} flights={down} />);
+  expect(document.querySelector('.chg.down')).toHaveTextContent(/▼ \$/);
+  unmount();
+  render(<Dashboard {...base} flights={[fl(), fl({ id: 'f2', flightDate: '2026-11-10', rateSspPerUsd: null })]} />);
+  expect(document.querySelector('.chg')).toBeNull();
+});
+
+test('latest activity shows nice dates and $ with no space', () => {
+  render(<Dashboard {...base} {...loaded} flights={[fl()]} />);
+  expect(screen.getAllByText('15 Dec 2026').length).toBeGreaterThan(0);
+  expect(screen.getAllByText('$200').length).toBeGreaterThan(0);
+});

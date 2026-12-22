@@ -14,6 +14,16 @@ export const uid   = p  => `${p}-${Date.now()}-${Math.floor(Math.random()*1000)}
 
 export const money = (cur, n) => `${cur} ${fmt(n)}`;
 
+// $ amounts without a space: whole dollars show no decimals, otherwise two; the sign sits before the $
+export const usd = n => {
+  const v = Math.round((Number(n) || 0) * 100) / 100;
+  return `${v < 0 ? "-" : ""}$${Math.abs(v).toLocaleString("en-US", { minimumFractionDigits: Number.isInteger(v) ? 0 : 2, maximumFractionDigits: 2 })}`;
+};
+
+const MON = ["Jan", "Feb", "Mar", "Apr", "May", "Jun", "Jul", "Aug", "Sep", "Oct", "Nov", "Dec"];
+// "2026-12-23" -> "23 Dec 2026"; anything else -> "—"
+export const niceDate = d => { const m = /^(\d{4})-(\d{2})-(\d{2})/.exec(d || ""); return m ? `${Number(m[3])} ${MON[Number(m[2]) - 1]} ${m[1]}` : "—"; };
+
 export const OWED_EPS = 0.0001;
 
 export const payStateOf = (amount, amountPaid) => {

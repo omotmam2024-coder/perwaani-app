@@ -74,3 +74,14 @@ test('Ring draws one arc per positive part', () => {
   rerender(<Ring parts={[{ label: 'a', value: 0 }]} label="Split" />);
   expect(container.querySelectorAll('[data-part]')).toHaveLength(0);
 });
+
+test('an all-zero LineChart prints a single zero tick', () => {
+  const { container } = render(<LineChart points={[{ label: 'A', value: 0 }, { label: 'B', value: 0 }]} label="x" />);
+  expect(container.querySelectorAll('.lc-y')).toHaveLength(1);
+});
+
+test('LineChart axis labels are HTML, not scaled svg text', () => {
+  const { container } = render(<LineChart points={[{ label: 'Jan', value: 1 }, { label: 'Feb', value: 5 }]} label="x" />);
+  expect(container.querySelector('svg text')).toBeNull();
+  expect(container.querySelector('.lc-x')).toHaveTextContent('Jan');
+});

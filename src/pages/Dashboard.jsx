@@ -1,10 +1,10 @@
 import { useMemo, useState } from "react";
-import { LineChart, Ring, Sparkline } from "../components/charts";
+import { LineChart, Ring, Sparkline, compact } from "../components/charts";
 import { Icon, Route, TagId } from "../components/ui";
-import { monthlySeries, pctChange, periodRange, periodTotals, toEntries } from "../lib/dashboard";
+import { monthlySeries, periodRange, periodTotals, toEntries } from "../lib/dashboard";
 import { unflown } from "../lib/flights";
 import { RANGES, attentionItems, flightRows, overviewRange, profitSeries, profitSummary } from "../lib/overview";
-import { OWED_EPS, calcBal, calcPaid, fmt, money } from "../lib/format";
+import { OWED_EPS, calcBal, calcPaid, fmt, money, niceDate, usd } from "../lib/format";
 import { owedOf, summarizeTransfers } from "../lib/transfers";
 import { TransferStatus } from "./Transfers";
 
@@ -29,7 +29,7 @@ function Card({ label, children, note, spark }) {
       <div className="ov-label">{label}</div>
       <div className="ov-card-body">
         <div className="ov-card-main">{children}</div>
-        {spark}
+        {spark || null}
       </div>
       {note && <div className="ov-note">{note}</div>}
     </div>
@@ -37,13 +37,6 @@ function Card({ label, children, note, spark }) {
 }
 
 const Figure = ({ cur, value }) => <div className="ov-card-fig"><span className="cur">{cur}</span>{fmt(value)}</div>;
-
-// whole dollars show no decimals, otherwise two; the sign sits before the $
-const usd = n => {
-  const v = Math.round((Number(n) || 0) * 100) / 100;
-  const whole = Number.isInteger(v);
-  return `${v < 0 ? "-" : ""}$${Math.abs(v).toLocaleString("en-US", { minimumFractionDigits: whole ? 0 : 2, maximumFractionDigits: 2 })}`;
-};
 
 const pillFor = (owes, paid) => (!owes ? { cls: "paid", text: "Paid" } : paid ? { cls: "partial", text: "Part paid" } : { cls: "owed", text: "Owes" });
 
@@ -70,10 +63,9 @@ export function Dashboard({ cargo, tickets, bookings, transfers = [], flights = 
   const attention = attentionItems({ rows, data, entries, transfersSummary, transfersMissing }, now);
 
   const noFlights = flights.length === 0;
-  const headline = noFlights ? "No flights yet" : sum.profitUsd == null ? "Rate needed" : usd(sum.profitUsd);
-  const headClass = sum.profitUsd != null && !noFlights ? (sum.profitUsd < 0 ? " neg" : "") : " plain";
-  const showChange = sum.profitUsd != null && prevSum.profitUsd != null;
-  const pct = showChange ? pctChange(sum.profitUsd, prevSum.profitUsd) : null;
+  const headline = noFlights ? "No flights yet" : sum.count === 0 ? "No flights in this period" : sum.profitUsd == null ? "Rate needed" : usd(sum.profitUsd);
+  const headClass = !noFlights && sum.count > 0 && sum.profitUsd != null ? (sum.profitUsd < 0 ? " neg" : "") : " plain";
+  const diff = sum.profitUsd != null && prevSum.profitUsd != null ? Math.round((sum.profitUsd - prevSum.profitUsd) * 100) / 100 : null;
   const chartLabel = `Profit after plane hire, ${RANGES.find(r => r.id === rangeId).label}: ${series.map(p => `${p.label} ${usd(p.value)}`).join(", ")}`;
 
   const splitParts = [
@@ -86,9 +78,9 @@ export function Dashboard({ cargo, tickets, bookings, transfers = [], flights = 
   const state = (amount, paid) => pillFor(calcBal(amount, paid) > OWED_EPS, calcPaid(amount, paid) > OWED_EPS);
   const recent = [
     ...cargo.map(r => ({ kind:"Cargo", key:r.id, ref:<span className="item-chip">{r.description||"Cargo"}</span>, name:r.senderName||"—", sub:r.receiverName?`to ${r.receiverName}`:"", amount:money("SSP", r.amount), pill:state(r.amount, r.amountPaid), date:r.receivingDate })),
-    ...tickets.map(r => ({ kind:"Ticket", key:r.id, ref:<TagId>#{r.ticketNo}</TagId>, name:r.passengerName||"—", sub:<Route from={r.from} to={r.to}/>, amount:money("$", r.fees), pill:state(r.fees, r.amountPaid), date:r.date })),
-    ...bookings.map(r => ({ kind:"Booking", key:r.id, ref:<TagId>{r.bookingId||"—"}</TagId>, name:r.passengerName||"—", sub:<Route from={r.from} to={r.to}/>, amount:money("$", r.total), pill:state(r.total, r.amountPaid), date:r.bookingDate })),
-    ...transfers.map(r => ({ kind:"Transfer", key:r.id, ref:<TagId>{r.ref}</TagId>, name:r.senderName||"—", sub:<Route from={r.senderOffice} to={r.receiverOffice} icon="transfer"/>, amount:money(r.payoutCurrency, r.payoutAmount), pill:pillFor(owedOf(r) > OWED_EPS, false), status:r.status, date:r.date })),
+    ...tickets.map(r => ({ kind:"Ticket", key:r.id, ref:<TagId>#{r.ticketNo}</TagId>, name:r.passengerName||"—", sub:<Route from={r.from} to={r.to}/>, amount:usd(r.fees), pill:state(r.fees, r.amountPaid), date:r.date })),
+    ...bookings.map(r => ({ kind:"Booking", key:r.id, ref:<TagId>{r.bookingId||"—"}</TagId>, name:r.passengerName||"—", sub:<Route from={r.from} to={r.to}/>, amount:usd(r.total), pill:state(r.total, r.amountPaid), date:r.bookingDate })),
+    ...transfers.map(r => ({ kind:"Transfer", key:r.id, ref:<TagId>{r.ref}</TagId>, name:r.senderName||"—", sub:<Route from={r.senderOffice} to={r.receiverOffice} icon="transfer"/>, amount:r.payoutCurrency === "$" ? usd(r.payoutAmount) : money(r.payoutCurrency, r.payoutAmount), pill:pillFor(owedOf(r) > OWED_EPS, false), status:r.status, date:r.date })),
   ].sort((a, b) => new Date(b.date || 0) - new Date(a.date || 0)).slice(0, 8);
 
   const dateText = now.toLocaleDateString("en-GB", { weekday: "long", day: "numeric", month: "long", year: "numeric" });
@@ -136,7 +128,7 @@ export function Dashboard({ cargo, tickets, bookings, transfers = [], flights = 
               <h2 className="ov-hero-title">Profit after plane hire</h2>
               <div className="ov-hero-fig">
                 <span className={`ov-fig${headClass}`}>{headline}</span>
-                {pct !== null && <span className={`chg ${pct >= 0 ? "up" : "down"}`}>{pct >= 0 ? "▲" : "▼"} {Math.abs(pct).toFixed(0)}%</span>}
+                {diff !== null && <span className={`chg ${diff >= 0 ? "up" : "down"}`}>{diff >= 0 ? "▲" : "▼"} {usd(Math.abs(diff))} vs last period</span>}
               </div>
             </div>
             <div className="segmented" role="group" aria-label="Range">
@@ -160,7 +152,7 @@ export function Dashboard({ cargo, tickets, bookings, transfers = [], flights = 
           <h2 className="ov-hero-title">Where flight income comes from</h2>
           {splitTotal > 0 ? (
             <div className="ov-ring-body">
-              <div className="ov-ring-chart"><Ring parts={splitParts} center={usd(splitTotal)} label="Flight income split by cargo, tickets and bookings"/></div>
+              <div className="ov-ring-chart"><Ring parts={splitParts} center={splitTotal >= 100000 ? `$${compact(splitTotal)}` : usd(splitTotal)} label="Flight income split by cargo, tickets and bookings"/></div>
               <ul className="ov-legend">
                 {splitParts.map(p => (
                   <li key={p.label}>
@@ -194,7 +186,7 @@ export function Dashboard({ cargo, tickets, bookings, transfers = [], flights = 
                   <td className="col-type"><span className="type-cell"><span className="type-icon" title={r.kind}><Icon name={KIND_ICON[r.kind]} size={15}/></span><span className="muted">{r.kind}</span></span></td>
                   <td className="col-ref">{r.ref}</td>
                   <td><span className="ref-cell"><span className="type-icon type-inline" role="img" aria-label={r.kind} title={r.kind}><Icon name={KIND_ICON[r.kind]} size={15}/></span><span className="who-wrap"><div className="who">{r.name}</div><div className="who-sub">{r.sub}</div></span></span></td>
-                  <td className="date col-date">{r.date || "—"}</td>
+                  <td className="date col-date">{niceDate(r.date)}</td>
                   <td className="r amt">{r.amount}<div style={{ marginTop: 4 }}>{r.kind === "Transfer" ? <><TransferStatus status={r.status}/>{r.pill.cls !== "paid" && <span className={`pill ${r.pill.cls}`} style={{ marginLeft: 4 }}>{r.pill.text}</span>}</> : <span className={`pill ${r.pill.cls}`}>{r.pill.text}</span>}</div></td>
                 </tr>
               ))}</tbody>
