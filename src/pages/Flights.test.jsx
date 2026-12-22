@@ -1,5 +1,5 @@
 import { useState } from 'react';
-import { render, screen, within, waitFor } from '@testing-library/react';
+import { render, screen, within, waitFor, fireEvent } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { vi } from 'vitest';
 
@@ -185,4 +185,24 @@ test('everyone, even a viewer, can print the flight sheet', async () => {
   expect(printInNewWindow).toHaveBeenCalledTimes(1);
   expect(printInNewWindow.mock.calls[0][0]).toContain('Flight sheet');
   expect(printInNewWindow.mock.calls[0][0]).toContain('Printed by Amira');
+});
+
+test('negative costs show an inline error and block the save', async () => {
+  const user = userEvent.setup();
+  render(<Harness />);
+  await user.click(screen.getByRole('button', { name: /Record flight/ }));
+  await user.type(screen.getByLabelText(/Plane hire/), '-5');
+  await user.click(screen.getByRole('button', { name: /Save flight/ }));
+  expect(await screen.findByText('Cannot be negative')).toBeInTheDocument();
+  expect(sb.insert).not.toHaveBeenCalled();
+});
+
+test('ticked items dated after the flight are flagged as not saved', async () => {
+  const user = userEvent.setup();
+  render(<Harness cargo={[cg('c1', 1000)]} />);
+  await user.click(screen.getByRole('button', { name: /Record flight/ }));
+  await user.click(screen.getByLabelText('Select all cargo'));
+  const date = screen.getByLabelText(/^Date/);
+  fireEvent.change(date, { target: { value: '2026-12-01' } });
+  expect(screen.getByText(/1 ticked item is dated after this flight and won't be saved/)).toBeInTheDocument();
 });

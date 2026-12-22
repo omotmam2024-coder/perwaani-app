@@ -94,7 +94,9 @@ export const sb = {
   async rpc(fn, args) {
     const res = await fetch(`${SUPABASE_URL}/rest/v1/rpc/${fn}`, { method:"POST", headers:sbHeaders(), body:JSON.stringify(args) });
     if (!res.ok) await sbFail(res);
-    return res.json();
+    // A function that returns void answers 204 with no body.
+    const t = await res.text();
+    return t ? JSON.parse(t) : null;
   },
   async remove(table, id) {
     // Only the id comes back: enough to confirm a row was removed, and readable

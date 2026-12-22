@@ -3,6 +3,7 @@ import { ConfirmModal, Drawer, Field, Icon, PageHead, SaveButton, ctl } from "..
 import { fmt, uid } from "../lib/format";
 import { flightFromDB, flightLoad, flightProfit, flightToDB, loadCandidates, unflown } from "../lib/flights";
 import { sb } from "../lib/supabase";
+import { V } from "../lib/validate";
 import { printFlightSheet } from "../print/flightSheet";
 
 const KINDS = [
@@ -72,7 +73,7 @@ export function Flights({ flights, cargo, tickets, bookings, setFlights, setCarg
   const [showForm, setShowForm] = useState(false), [draft, setDraft] = useState(emptyDraft);
   const [sel, setSel] = useState({ cargo: new Set(), tickets: new Set(), bookings: new Set() });
   const [saving, setSaving] = useState(false), [saved, setSaved] = useState(false);
-  const [confirmDelete, setConfirmDelete] = useState(null), [dateError, setDateError] = useState("");
+  const [confirmDelete, setConfirmDelete] = useState(null), [dateError, setDateError] = useState(""), [costErrors, setCostErrors] = useState({});
 
   if (missing) return (
     <div>
@@ -92,8 +93,8 @@ export function Flights({ flights, cargo, tickets, bookings, setFlights, setCarg
     </div>
   );
 
-  const set = (k, v) => { setDraft(d => ({ ...d, [k]: v })); if (k === "flightDate") setDateError(""); };
-  const openNew = () => { setDraft(emptyDraft()); setSel({ cargo: new Set(), tickets: new Set(), bookings: new Set() }); setSaved(false); setDateError(""); setShowForm(true); };
+  const set = (k, v) => { setDraft(d => ({ ...d, [k]: v })); if (k === "flightDate") setDateError(""); if (k === "hireUsd" || k === "otherCostsUsd") setCostErrors(e => ({ ...e, [k]: "" })); };
+  const openNew = () => { setDraft(emptyDraft()); setSel({ cargo: new Set(), tickets: new Set(), bookings: new Set() }); setSaved(false); setDateError(""); setCostErrors({}); setShowForm(true); };
   const openEdit = f => {
     const l = flightLoad(f, data);
     setDraft({ ...f, hireUsd: f.hireUsd || "", otherCostsUsd: f.otherCostsUsd || "", rateSspPerUsd: f.rateSspPerUsd ?? "" });
@@ -106,6 +107,8 @@ export function Flights({ flights, cargo, tickets, bookings, setFlights, setCarg
   const chosen = {};
   KINDS.forEach(k => { chosen[k.key] = cands[k.key].filter(x => sel[k.key].has(x.id)); });
   const live = flightProfit(draft, chosen);
+  // ticked items dated after the flight are no longer candidates, so they would not be saved
+  const hidden = KINDS.reduce((n, k) => { const ids = new Set(cands[k.key].map(x => x.id)); return n + [...sel[k.key]].filter(id => !ids.has(id)).length; }, 0);
 
   const toggle = (k, id) => setSel(s => { const n = new Set(s[k]); n.has(id) ? n.delete(id) : n.add(id); return { ...s, [k]: n }; });
   const toggleAll = (k, on) => setSel(s => ({ ...s, [k]: on ? new Set(cands[k].map(x => x.id)) : new Set() }));
@@ -114,6 +117,9 @@ export function Flights({ flights, cargo, tickets, bookings, setFlights, setCarg
     ev && ev.preventDefault();
     if (saving) return;
     if (!/^\d{4}-\d{2}-\d{2}$/.test(draft.flightDate || "")) { setDateError("Enter the flight date"); return; }
+    const ce = { hireUsd: V.nonNegNum(draft.hireUsd) || "", otherCostsUsd: V.nonNegNum(draft.otherCostsUsd) || "" };
+    setCostErrors(ce);
+    if (ce.hireUsd || ce.otherCostsUsd) return;
     setSaving(true);
     let id = draft.id;
     try {
@@ -208,12 +214,13 @@ export function Flights({ flights, cargo, tickets, bookings, setFlights, setCarg
               <Field id="fl-date" label="Date" required error={dateError}><input {...ctl("fl-date", dateError)} type="date" value={draft.flightDate || ""} onChange={e => set("flightDate", e.target.value)} /></Field>
               <Field id="fl-route" label="Route"><input {...ctl("fl-route")} value={draft.route || ""} onChange={e => set("route", e.target.value)} /></Field>
               <Field id="fl-op" label="Plane / operator" span><input {...ctl("fl-op")} autoComplete="off" value={draft.operator || ""} onChange={e => set("operator", e.target.value)} /></Field>
-              <Field id="fl-hire" label="Plane hire ($)"><input {...ctl("fl-hire")} type="number" step="any" min="0" inputMode="decimal" value={draft.hireUsd} onChange={e => set("hireUsd", e.target.value)} /></Field>
-              <Field id="fl-other" label="Other costs ($)"><input {...ctl("fl-other")} type="number" step="any" min="0" inputMode="decimal" value={draft.otherCostsUsd} onChange={e => set("otherCostsUsd", e.target.value)} /></Field>
+              <Field id="fl-hire" label="Plane hire ($)" error={costErrors.hireUsd}><input {...ctl("fl-hire", costErrors.hireUsd)} type="number" step="any" min="0" inputMode="decimal" value={draft.hireUsd} onChange={e => set("hireUsd", e.target.value)} /></Field>
+              <Field id="fl-other" label="Other costs ($)" error={costErrors.otherCostsUsd}><input {...ctl("fl-other", costErrors.otherCostsUsd)} type="number" step="any" min="0" inputMode="decimal" value={draft.otherCostsUsd} onChange={e => set("otherCostsUsd", e.target.value)} /></Field>
               <Field id="fl-note" label="Other costs note" span><input {...ctl("fl-note")} value={draft.otherCostsNote || ""} onChange={e => set("otherCostsNote", e.target.value)} /></Field>
               <Field id="fl-rate" label="Rate (SSP per $1)" hint="Cargo SSP ÷ rate = $" span><input {...ctl("fl-rate")} type="number" step="any" min="0" inputMode="decimal" value={draft.rateSspPerUsd} onChange={e => set("rateSspPerUsd", e.target.value)} /></Field>
             </div></fieldset>
             <fieldset className="fieldset"><legend>Load</legend>
+              {hidden > 0 && <p className="who-sub" role="alert">{hidden} ticked {hidden === 1 ? "item is" : "items are"} dated after this flight and won't be saved.</p>}
               {KINDS.map(k => <LoadGroup key={k.key} kind={k} items={cands[k.key]} selected={sel[k.key]} onToggle={id => toggle(k.key, id)} onToggleAll={on => toggleAll(k.key, on)} />)}
             </fieldset>
             <div className="fl-summary" aria-label="Flight summary" role="group">
