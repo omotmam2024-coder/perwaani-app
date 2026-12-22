@@ -66,7 +66,7 @@ describe('periodTotals', () => {
     bookings: [],
     transfers: [
       { id: 'a', date: '2026-12-07', fee: 10, sentCurrency: 'SSP', status: 'Waiting', amountSent: 100, amountPaid: 50 },
-      { id: 'b', date: '2026-12-07', fee: 5, sentCurrency: 'ETB', status: 'Cancelled' },
+      { id: 'b', date: '2026-12-07', fee: 5, sentCurrency: 'ETB', status: 'Cancelled', amountSent: 100, amountPaid: 0 },
     ],
   });
   test('all-time totals, one figure per currency', () => {
@@ -75,6 +75,21 @@ describe('periodTotals', () => {
     expect(t.travel).toEqual({ revenue: 50, count: 1 });
     expect(t.owed).toEqual({ SSP: 660 });
     expect(t.fees).toEqual({ SSP: 10 });
+  });
+  test('a waiting ETB transfer keeps its own owed and fee keys', () => {
+    const more = [...entries, ...toEntries({ transfers: [
+      { id: 'w', date: '2026-12-08', fee: 4, sentCurrency: 'ETB', status: 'Waiting', amountSent: 200, amountPaid: 100 },
+    ] })];
+    const t = periodTotals(more, null);
+    expect(t.owed).toEqual({ SSP: 660, ETB: 104 });
+    expect(t.fees).toEqual({ SSP: 10, ETB: 4 });
+  });
+  test('period boundaries: start counts, day before and end do not', () => {
+    const r = periodRange('month', now);
+    const at = date => periodTotals([entry({ date, revenue: 1 })], r).cargo.revenue;
+    expect(at('2026-12-01')).toBe(1);
+    expect(at('2026-11-30')).toBe(0);
+    expect(at('2026-12-23')).toBe(0);
   });
   test('an undated entry is left out of a period but kept in all time', () => {
     const undated = [entry({ date: '', revenue: 70 })];
@@ -100,6 +115,20 @@ test('monthlySeries', () => {
   expect(s[5]).toMatchObject({ key: '2026-12', label: 'Dec' });
   expect(s.find(m => m.key === '2026-08')).toMatchObject({ label: 'Aug', value: 1000 });
   expect(monthlySeries([entry({ revenue: 5 })], 'travel', now).every(m => m.value === 0)).toBe(true);
+});
+
+test('monthlySeries by currency skips closed transfers', () => {
+  const e = toEntries({ transfers: [
+    { id: '1', date: '2026-12-02', fee: 10, sentCurrency: 'SSP', status: 'Waiting' },
+    { id: '2', date: '2026-12-03', fee: 5, sentCurrency: 'ETB', status: 'Waiting' },
+    { id: '3', date: '2026-12-04', fee: 7, sentCurrency: 'ETB', status: 'Cancelled' },
+  ] });
+  expect(monthlySeries(e, 'transfer', now, 6, 'ETB')[5].value).toBe(5);
+  expect(monthlySeries(e, 'transfer', now, 6, 'SSP')[5].value).toBe(10);
+});
+
+test('a transfer without a currency is SSP', () => {
+  expect(toEntries({ transfers: [{ id: 'x', fee: 1 }] })[0].cur).toBe('SSP');
 });
 
 describe('topDebtors', () => {

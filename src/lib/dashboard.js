@@ -44,7 +44,7 @@ export function toEntries({ cargo = [], tickets = [], bookings = [], transfers =
   for (const t of transfers) {
     out.push({
       kind: "Transfer", id: t.id, date: validDate(t.date), name: t.senderName, sub: t.receiverName || "",
-      group: "transfer", cur: t.sentCurrency, revenue: Number(t.fee) || 0, paid: 0,
+      group: "transfer", cur: t.sentCurrency || "SSP", revenue: Number(t.fee) || 0, paid: 0,
       owed: owedOf(t), page: "transfers", status: t.status,
     });
   }
@@ -90,7 +90,7 @@ export function periodTotals(entries, range) {
 
 export const pctChange = (now, prev) => (prev > 0 ? ((now - prev) / prev) * 100 : null);
 
-export function monthlySeries(entries, group, now, months = 6) {
+export function monthlySeries(entries, group, now, months = 6, cur) {
   const series = [];
   for (let i = months - 1; i >= 0; i--) {
     const d = new Date(now.getFullYear(), now.getMonth() - i, 1);
@@ -98,6 +98,8 @@ export function monthlySeries(entries, group, now, months = 6) {
   }
   for (const e of entries) {
     if (e.group !== group || !e.date) continue;
+    if (cur && e.cur !== cur) continue;
+    if (group === "transfer" && CLOSED.has(e.status)) continue;
     const m = series.find(s => s.key === monthKey(e.date));
     if (m) m.value += e.revenue;
   }
