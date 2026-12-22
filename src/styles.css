@@ -693,3 +693,17 @@ button.gsearch-end:hover { color: var(--ink); background: var(--surface-2); }
   .content { padding: 0; max-width: none; }
   .panel { box-shadow: none; }
 }
+
+/* ── Flights ── */
+.fl-waiting { margin: 0 0 14px; color: var(--muted); font-size: 14px; }
+.fl-group { margin-bottom: 14px; }
+.fl-group-head { display: flex; justify-content: space-between; align-items: center; margin-bottom: 6px; }
+.fl-check, .fl-item { display: flex; align-items: center; gap: 8px; }
+.fl-list { max-height: 260px; overflow-y: auto; border: 1px solid var(--border); border-radius: 8px; }
+.fl-item { padding: 6px 10px; font-size: 13px; border-bottom: 1px solid var(--border); cursor: pointer; }
+.fl-item:last-child { border-bottom: 0; }
+.fl-name { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.fl-none { margin: 0; }
+.fl-summary { display: grid; gap: 6px; padding: 12px 14px; border: 1px solid var(--border); border-radius: 8px; background: var(--surface-2); }
+.fl-summary > div:not(.who-sub) { display: flex; justify-content: space-between; align-items: center; }
+.fl-summary b.owed { color: var(--owed); }

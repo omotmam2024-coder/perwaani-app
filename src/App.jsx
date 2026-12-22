@@ -13,6 +13,8 @@ import { LoginScreen } from "./pages/Login";
 import { Reports } from "./pages/Reports";
 import { Ticketing } from "./pages/Tickets";
 import { Transfers } from "./pages/Transfers";
+import { Flights } from "./pages/Flights";
+import { flightFromDB } from "./lib/flights";
 import { UserManagement, roleLabel } from "./pages/Users";
 
 
@@ -25,6 +27,7 @@ const NAV = [
     { id:"cargo", label:"Cargo", icon:"cargo" },
     { id:"ticketing", label:"Tickets", icon:"ticket" },
     { id:"bookings", label:"Bookings", icon:"booking" },
+    { id:"flights", label:"Flights", icon:"plane" },
     { id:"transfers", label:"Transfers", icon:"transfer" },
   ]},
   { group:"Finance", items:[
@@ -34,7 +37,7 @@ const NAV = [
   { group:"Admin", admin:true, items:[{ id:"users", label:"Users", icon:"users" }] },
 ];
 
-const TITLES = { dashboard:"Dashboard", cargo:"Cargo", ticketing:"Tickets", bookings:"Bookings", transfers:"Transfers", invoice:"Invoices", reports:"Reports", users:"Users" };
+const TITLES = { dashboard:"Dashboard", cargo:"Cargo", ticketing:"Tickets", bookings:"Bookings", flights:"Flights", transfers:"Transfers", invoice:"Invoices", reports:"Reports", users:"Users" };
 
 
 export default function App() {
@@ -49,6 +52,8 @@ export default function App() {
   const [bookings,setBookings]= useState([]);
   const [transfers,setTransfers]= useState([]);
   const [transfersMissing,setTransfersMissing]= useState(false);
+  const [flights,setFlights]= useState([]);
+  const [flightsMissing,setFlightsMissing]= useState(false);
   const [loading,setLoading]  = useState(true);
   const [dbError,setDbError]  = useState(null);
   const [toast,setToast]      = useState(null);
@@ -108,11 +113,15 @@ export default function App() {
       // Transfers are loaded on their own: until supabase/transfers.sql has been
       // run the table doesn't exist, and that mustn't stop the rest of the app.
       sb.select("transfers","",TRANSFER_COLUMNS).then(r=>({ rows:r.map(transferFromDB) }), e=>({ error:e })),
-    ]).then(([c,t,b,tr])=>{
+      // Flights are loaded on their own too (supabase/flights.sql).
+      sb.select("flights").then(r=>({ rows:r.map(flightFromDB) }), e=>({ error:e })),
+    ]).then(([c,t,b,tr,fl])=>{
       setCargo(c);setTickets(t);setBookings(b);
       if (tr.rows) { setTransfers(tr.rows); setTransfersMissing(false); }
       else if (/PGRST205|42P01|does not exist|Could not find the table/.test(tr.error.message)) setTransfersMissing(true);
       else throw tr.error;
+      if (fl.rows) { setFlights(fl.rows); setFlightsMissing(false); }
+      else if (/PGRST205|42P01|does not exist|Could not find the table/.test(fl.error.message)) setFlightsMissing(true);
       setLoading(false);
     })
     .catch(e=>{setDbError(e.message);setLoading(false);});
@@ -201,6 +210,7 @@ export default function App() {
               {page==="cargo"     && <CargoRegister data={cargo}    setData={setCargo}    toast={showToast} can={can}/>}
               {page==="ticketing" && <Ticketing     data={tickets}  setData={setTickets}  toast={showToast} can={can}/>}
               {page==="bookings"  && <Bookings      data={bookings} setData={setBookings} toast={showToast} can={can}/>}
+              {page==="flights"   && <Flights flights={flights} cargo={cargo} tickets={tickets} bookings={bookings} setFlights={setFlights} setCargo={setCargo} setTickets={setTickets} setBookings={setBookings} toast={showToast} can={can} missing={flightsMissing} userName={session.fullName}/>}
               {page==="transfers" && <Transfers     data={transfers} setData={setTransfers} toast={showToast} can={can} missing={transfersMissing}/>}
               {page==="invoice"   && <Invoice cargo={cargo} tickets={tickets} bookings={bookings} toast={showToast} can={can}/>}
               {page==="reports"   && <Reports cargo={cargo} tickets={tickets} bookings={bookings} transfers={transfers} transfersMissing={transfersMissing} userName={session.fullName}/>}
