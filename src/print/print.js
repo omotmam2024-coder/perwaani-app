@@ -16,7 +16,7 @@ export const FONT_HREF = "https://fonts.googleapis.com/css2?family=Archivo:wdth,
 
 export const PRINT_STYLES = `*{box-sizing:border-box;margin:0;padding:0}
 body{font-family:"Archivo",Arial,sans-serif;background:#fff;color:#16204a;padding:10mm;-webkit-print-color-adjust:exact;print-color-adjust:exact}
-@page{size:A4;margin:10mm}@media print{body{padding:0}}
+@page{size:A4;margin:0}@media print{body{padding:12mm}}
 .invoice-paper{max-width:820px;margin:0 auto;background:#fff;color:#16204a;padding:8px 4px;font-size:13px}
 .inv-header{display:flex;justify-content:space-between;align-items:flex-start;gap:20px;padding-bottom:20px;border-bottom:3px solid #2b3990}
 .inv-brand{display:flex;align-items:center;gap:14px}.inv-logo{width:60px;height:68px;object-fit:contain}
