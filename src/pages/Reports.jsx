@@ -1,4 +1,4 @@
-import { useEffect, useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import { Icon, PageHead } from "../components/ui";
 import { sb } from "../lib/supabase";
 import { REPORT_PERIODS, REPORT_TYPES, buildReport, reportPeriod } from "../lib/reports";
@@ -18,7 +18,8 @@ const stepAnchor = (period, anchor, dir) => {
 const printedAtOf = d => `${d.getDate()} ${MON[d.getMonth()]} ${d.getFullYear()}, ${pad(d.getHours())}:${pad(d.getMinutes())}`;
 
 const INVOICES_MISSING = "Invoices aren't set up yet. An administrator needs to run supabase/invoices.sql.";
-const isMissingTable = msg => /invoices/i.test(msg || "") && /does not exist|relation|PGRST205/i.test(msg || "");
+const isMissingTable = msg => /invoices/i.test(msg || "") && /Could not find the table|does not exist|PGRST205|42P01/i.test(msg || "");
+const A4_W = 794, A4_H = 1123;
 
 
 /* ══════════════════════════════════════════════
@@ -52,16 +53,31 @@ export function Reports({ cargo, tickets, bookings, transfers = [], transfersMis
     : null;
 
   const report = blocked ? null : buildReport(type, period, anchor, { cargo, tickets, bookings, transfers, invoices: inv.rows }, today);
-  const withDate = () => buildReportHTML(report, { printedBy: userName || "—", printedAt: printedAtOf(new Date()) });
-  const doc = report ? buildPrintDocument(withDate(), REPORT_STYLES) : null;
+  const body = report ? buildReportHTML(report, { printedBy: userName || "—", printedAt: printedAtOf(new Date()) }) : null;
+  const doc = body ? buildPrintDocument(body, REPORT_STYLES) : null;
 
-  const print = () => {
-    if (report) printInNewWindow(withDate(), REPORT_STYLES);
-  };
+  const print = () => { if (body) printInNewWindow(body, REPORT_STYLES); };
   const onDate = e => {
     const v = e.target.value;
-    if (!v) return setAnchor(today);
-    setAnchor(period === "monthly" ? `${v}-01` : v);
+    const next = !v ? today : period === "monthly" ? `${v}-01` : v;
+    setAnchor(reportPeriod(period, next, today).start > today ? today : next);
+  };
+
+  // The sheet is always laid out at A4 width, then scaled to fit the space.
+  const sheetRef = useRef(null);
+  const [scale, setScale] = useState(1);
+  const [frameH, setFrameH] = useState(A4_H);
+  const showSheet = !blocked;
+  useEffect(() => {
+    const el = sheetRef.current;
+    if (!el || typeof ResizeObserver === "undefined") return;
+    const ro = new ResizeObserver(() => setScale(Math.min(1, el.clientWidth / A4_W) || 1));
+    ro.observe(el);
+    return () => ro.disconnect();
+  }, [showSheet]);
+  const onLoad = e => {
+    const h = e.target.contentDocument?.documentElement?.scrollHeight || 0;
+    setFrameH(Math.max(h, A4_H));
   };
 
   return (
@@ -85,7 +101,10 @@ export function Reports({ cargo, tickets, bookings, transfers = [], transfersMis
 
       {blocked
         ? <p className="report-state" role={blocked.status === "loading" ? "status" : undefined}>{blocked.status === "loading" ? "Loading invoices…" : blocked.message}</p>
-        : <iframe className="report-frame" title="Report preview" sandbox="allow-same-origin" srcDoc={doc}/>}
+        : <div className="report-sheet" ref={sheetRef} style={{ height: frameH * scale }}>
+            <iframe className="report-frame" title="Report preview" sandbox="allow-same-origin" srcDoc={doc} onLoad={onLoad}
+              style={{ width: A4_W, height: frameH, transform: `scale(${scale})` }}/>
+          </div>}
     </div>
   );
 }

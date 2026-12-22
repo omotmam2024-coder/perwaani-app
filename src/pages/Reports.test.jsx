@@ -1,4 +1,4 @@
-import { render, screen, waitFor } from '@testing-library/react';
+import { render, screen, waitFor, fireEvent } from '@testing-library/react';
 import { vi } from 'vitest';
 import userEvent from '@testing-library/user-event';
 
@@ -7,6 +7,7 @@ vi.mock('../print/print', async importOriginal => ({ ...(await importOriginal())
 
 import { sb } from '../lib/supabase';
 import { printInNewWindow } from '../print/print';
+import { REPORT_STYLES } from '../print/reportHTML';
 import { Reports } from './Reports';
 
 const base = { cargo: [], tickets: [], bookings: [], transfers: [], userName: 'Amira' };
@@ -46,7 +47,8 @@ test('monthly uses a month input', async () => {
   render(<Reports {...base} />);
   await userEvent.click(screen.getByRole('button', { name: 'Monthly' }));
   expect(screen.getByLabelText('Report date')).toHaveAttribute('type', 'month');
-  expect(srcdoc()).toContain('December 2026');
+  expect(srcdoc()).toContain('Cargo report — Monthly');
+  expect(srcdoc()).toContain('This month vs last month');
 });
 
 test('a failed invoices load shows the error and other tabs still work', async () => {
@@ -61,7 +63,7 @@ test('a failed invoices load shows the error and other tabs still work', async (
 });
 
 test('a missing invoices table shows the set-up message', async () => {
-  sb.select.mockRejectedValue(new Error('relation "public.invoices" does not exist'));
+  sb.select.mockRejectedValue(new Error("Could not find the table 'public.invoices' in the schema cache"));
   render(<Reports {...base} />);
   await userEvent.click(screen.getByRole('button', { name: 'Invoices' }));
   expect(await screen.findByText(/Invoices aren't set up yet/)).toBeInTheDocument();
@@ -83,6 +85,54 @@ test('Print calls printInNewWindow once with the report styles', async () => {
   render(<Reports {...base} />);
   await userEvent.click(screen.getByRole('button', { name: /Print/ }));
   expect(printInNewWindow).toHaveBeenCalledTimes(1);
-  expect(printInNewWindow.mock.calls[0][0]).toContain('Printed by Amira');
+  expect(printInNewWindow.mock.calls[0][1]).toBe(REPORT_STYLES);
   expect(printInNewWindow.mock.calls[0][0]).toMatch(/Printed by Amira · 22 Dec 2026, \d\d:\d\d/);
+});
+
+const at = async iso => { vi.setSystemTime(new Date(iso + 'T12:00:00')); };
+
+test('daily Previous crosses a year end', async () => {
+  await at('2026-01-01');
+  render(<Reports {...base} />);
+  await userEvent.click(screen.getByRole('button', { name: /Previous/ }));
+  expect(srcdoc()).toContain('Wednesday 31 December 2025');
+});
+
+test('monthly Previous from January gives December', async () => {
+  await at('2026-01-15');
+  render(<Reports {...base} />);
+  await userEvent.click(screen.getByRole('button', { name: 'Monthly' }));
+  await userEvent.click(screen.getByRole('button', { name: /Previous/ }));
+  expect(srcdoc()).toContain('December 2025');
+});
+
+test('Next is disabled in the current week and month', async () => {
+  render(<Reports {...base} />);
+  await userEvent.click(screen.getByRole('button', { name: 'Weekly' }));
+  expect(screen.getByRole('button', { name: /Next/ })).toBeDisabled();
+  await userEvent.click(screen.getByRole('button', { name: 'Monthly' }));
+  expect(screen.getByRole('button', { name: /Next/ })).toBeDisabled();
+});
+
+test('switching Daily to Weekly keeps the anchor', async () => {
+  render(<Reports {...base} />);
+  await userEvent.click(screen.getByRole('button', { name: /Previous/ }));
+  await userEvent.click(screen.getByRole('button', { name: /Previous/ }));
+  await userEvent.click(screen.getByRole('button', { name: 'Weekly' }));
+  expect(srcdoc()).toContain('Week of 14–20 December 2026');
+  expect(screen.getByLabelText('Report date')).toHaveValue('2026-12-20');
+});
+
+test('invoices show a loading state while pending', async () => {
+  sb.select.mockReturnValue(new Promise(() => {}));
+  render(<Reports {...base} />);
+  await userEvent.click(screen.getByRole('button', { name: 'Invoices' }));
+  expect(screen.getByText('Loading invoices…')).toBeInTheDocument();
+  expect(screen.getByRole('button', { name: /Print/ })).toBeDisabled();
+});
+
+test('a typed future date falls back to today', () => {
+  render(<Reports {...base} />);
+  fireEvent.change(screen.getByLabelText('Report date'), { target: { value: '2027-03-01' } });
+  expect(screen.getByLabelText('Report date')).toHaveValue('2026-12-22');
 });

@@ -78,7 +78,6 @@ export function reportPeriod(period, anchorISO, todayISO) {
 const num = v => (v === "" || v == null || isNaN(Number(v)) ? 0 : Number(v));
 const touch = (map, cur) => { if (!(cur in map)) map[cur] = 0; };
 const addTo = (map, cur, n) => { touch(map, cur); map[cur] += n; };
-const sumMaps = (rows, key) => { const m = {}; for (const r of rows) for (const [c, v] of Object.entries(r[key] || {})) addTo(m, c, v); return m; };
 const paidOf = (amount, amountPaid) => num(calcPaid(amount, amountPaid));
 const owedFrom = (amount, amountPaid) => Math.max(0, num(calcBal(amount, amountPaid)));
 const curOf = c => (!c ? "SSP" : c === "USD" ? "$" : c);
