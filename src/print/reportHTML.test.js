@@ -67,7 +67,7 @@ describe("buildReportHTML", () => {
   });
   it("escapes labels, figure labels, printedBy, period and title", () => {
     const rep = { title: "<b>T</b>", periodLabel: "<i>P</i>", sections: [
-      { kind: "records", title: "R", columns: [{ key: "a", label: "<u>L</u>" }], rows: [] },
+      { kind: "records", title: "R", columns: [{ key: "a", label: "<u>L</u>" }], rows: [{ a: "x" }] },
       { kind: "figures", title: "F", items: [{ label: "<s>F</s>", value: "1", change: 1 }] },
     ] };
     const html = buildReportHTML(rep, { printedBy: "<em>Me</em>", printedAt: "now" });
@@ -97,10 +97,25 @@ describe("buildReportHTML", () => {
     expect(html).toContain(">0%<");
     expect(html).not.toContain("vs last month");
   });
-  it("suppresses the browser header in the page rule", () => {
+  it("declares empty top margin boxes", () => {
     expect(REPORT_STYLES).toContain('@top-left{content:""}');
     expect(REPORT_STYLES).toContain('@top-center{content:""}');
     expect(REPORT_STYLES).toContain('@top-right{content:""}');
     expect(REPORT_STYLES).toContain("tfoot{display:table-row-group}");
+  });
+  it("puts the print padding override after the screen rule", () => {
+    const screen = REPORT_STYLES.indexOf(".rp-page{max-width");
+    const print = REPORT_STYLES.lastIndexOf(".rp-page{padding:0}");
+    expect(screen).toBeGreaterThan(-1);
+    expect(print).toBeGreaterThan(screen);
+  });
+  it("only reformats dates in date columns", () => {
+    const rep = { ...base, sections: [{ kind: "records", title: "R", columns: [{ key: "date", label: "D" }, { key: "ref", label: "R" }], rows: [{ date: "2026-12-22", ref: "2026-12-23" }] }] };
+    const html = buildReportHTML(rep, opts);
+    expect(html).toContain("22 Dec 2026");
+    expect(html).toContain("2026-12-23");
+  });
+  it("keeps phone numbers unbroken", () => {
+    expect(buildReportHTML({ ...base, sections: [] }, opts)).toContain('<span class="rp-nw">+211');
   });
 });

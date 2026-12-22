@@ -21,7 +21,7 @@ function textHTML(v) {
   if (m && MON[Number(m[2]) - 1]) return `${Number(m[3])} ${MON[Number(m[2]) - 1]} ${m[1]}`;
   return esc(v ?? "");
 }
-const cellHTML = v => (isMap(v) ? moneyHTML(v) : textHTML(v));
+const cellHTML = (v, key) => (isMap(v) ? moneyHTML(v) : key === "date" ? textHTML(v) : esc(v ?? ""));
 const NOWRAP_KEYS = new Set(["date", "period"]);
 
 function changeHTML(c) {
@@ -42,12 +42,12 @@ const alignOf = (col, v) => {
 
 function tableHTML(columns, rows, totals) {
   const head = columns.map(c => `<th${c.align === "right" ? ` class="rp-r"` : ""}>${esc(c.label)}</th>`).join("");
-  const body = rows.map(r => `<tr>${columns.map(c => `<td${alignOf(c, r[c.key])}>${cellHTML(r[c.key])}</td>`).join("")}</tr>`).join("");
+  const body = rows.map(r => `<tr>${columns.map(c => `<td${alignOf(c, r[c.key])}>${cellHTML(r[c.key], c.key)}</td>`).join("")}</tr>`).join("");
   let foot = "";
   if (totals) {
     foot = `<tfoot><tr class="rp-total">${columns.map((c, i) => {
       const v = totals.cells?.[c.key];
-      return `<td${alignOf(c, v)}>${i === 0 ? esc(totals.label || "Total") : v == null ? "" : cellHTML(v)}</td>`;
+      return `<td${alignOf(c, v)}>${i === 0 ? esc(totals.label || "Total") : v == null ? "" : cellHTML(v, c.key)}</td>`;
     }).join("")}</tr></tfoot>`;
   }
   return `<table class="rp-table"><thead><tr>${head}</tr></thead><tbody>${body}</tbody>${foot}</table>`;
@@ -78,7 +78,7 @@ const cssStr = t => String(t ?? "").replace(/[\r\n\f<]/g, " ").replace(/\\/g, "\
 
 export function buildReportHTML(report, { printedBy = "", printedAt = "" } = {}) {
   const title = report.title;
-  const phones = SENDING_FORM_PHONES.map(esc).join(" · ");
+  const phones = SENDING_FORM_PHONES.map(x => `<span class="rp-nw">${esc(x)}</span>`).join(" · ");
   return `<style>@page { @bottom-left { content: "Perwaani · ${cssStr(title)}" } }</style>`
     + `<div class="rp-page"><header class="rp-head"><div class="rp-brand"><img class="rp-logo" src="${esc(printLogoUrl())}" alt="Perwaani"><div><div class="rp-company">PER WAANI GENERAL TRADING &amp; INVESTMENT CO. LTD</div><div class="rp-addr">${esc(COMPANY_ADDRESS)}<br>${phones}</div></div></div>`
     + `<div class="rp-meta"><div class="rp-title">${esc(title)}</div><div class="rp-period">${esc(report.periodLabel)}</div><div class="rp-printed">Printed by ${esc(printedBy)} · ${esc(printedAt)}</div></div></header>`
@@ -87,13 +87,12 @@ export function buildReportHTML(report, { printedBy = "", printedAt = "" } = {})
 }
 
 export const REPORT_STYLES = `@page{size:A4;margin:14mm 12mm 16mm;@bottom-right{content:"Page " counter(page) " of " counter(pages);font:9px Arial,sans-serif;color:#6b7493}@bottom-left{font:9px Arial,sans-serif;color:#6b7493}@top-left{content:""}@top-center{content:""}@top-right{content:""}}
-@media print{body{padding:0}.rp-page{padding:0}}
 .rp-page{max-width:820px;margin:0 auto;padding:10mm;font-size:12px;color:#16204a}
 .rp-head{display:flex;justify-content:space-between;align-items:flex-start;gap:20px;padding-bottom:16px;border-bottom:3px solid #2b3990}
-.rp-brand{display:flex;align-items:center;gap:12px}.rp-logo{width:54px;height:62px;object-fit:contain}
-.rp-company{font-stretch:125%;font-size:14px;font-weight:800;color:#2b3990;letter-spacing:.03em;line-height:1.3}
+.rp-brand{display:flex;align-items:center;gap:12px;flex:1;min-width:0}.rp-logo{width:54px;height:62px;object-fit:contain}
+.rp-company{font-stretch:125%;font-size:15px;font-weight:800;color:#2b3990;letter-spacing:.03em;line-height:1.3}
 .rp-addr{font-size:11px;line-height:1.6;color:#4a5478;margin-top:4px}
-.rp-meta{text-align:right}.rp-title{font-stretch:125%;font-size:15px;white-space:nowrap;font-weight:800;color:#16204a}
+.rp-meta{text-align:right;flex:none}.rp-title{font-stretch:125%;font-size:15px;white-space:nowrap;font-weight:800;color:#16204a}
 .rp-period{font-size:13px;font-weight:600;margin-top:4px;color:#2b3990}.rp-printed{font-size:10px;color:#6b7493;margin-top:6px}
 .rp-section{margin-top:20px}
 .rp-h2{font-size:13px;font-weight:700;color:#2b3990;text-transform:uppercase;letter-spacing:.06em;padding-bottom:4px;border-bottom:1px solid #d8dde8}
@@ -114,4 +113,5 @@ export const REPORT_STYLES = `@page{size:A4;margin:14mm 12mm 16mm;@bottom-right{
 .rp-sig-label{font-size:11px;font-weight:700;color:#4a5478}.rp-sig-line{border-bottom:1px solid #16204a;height:36px}
 .rp-sig-sub{font-size:9px;color:#6b7493;margin-top:3px}
 .rp-foot{margin-top:28px;padding-top:10px;border-top:1px solid #e8ebf2;text-align:center;font-size:9px;color:#6b7493}
-thead{display:table-header-group}tfoot{display:table-row-group}tr{break-inside:avoid}.rp-section{break-inside:auto}.rp-h2{break-after:avoid}`;
+thead{display:table-header-group}tfoot{display:table-row-group}tr{break-inside:avoid}.rp-section{break-inside:auto}.rp-h2{break-after:avoid}
+@media print{body{padding:0}.rp-page{padding:0}}`;
