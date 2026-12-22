@@ -197,7 +197,7 @@ export default function App() {
             </div>
           ) : (
             <>
-              {page==="dashboard" && <Dashboard cargo={cargo} tickets={tickets} bookings={bookings} transfers={transfers} transfersMissing={transfersMissing} onNavigate={navigate}/>}
+              {page==="dashboard" && <Dashboard cargo={cargo} tickets={tickets} bookings={bookings} transfers={transfers} transfersMissing={transfersMissing} onNavigate={navigate} userName={session.fullName}/>}
               {page==="cargo"     && <CargoRegister data={cargo}    setData={setCargo}    toast={showToast} can={can}/>}
               {page==="ticketing" && <Ticketing     data={tickets}  setData={setTickets}  toast={showToast} can={can}/>}
               {page==="bookings"  && <Bookings      data={bookings} setData={setBookings} toast={showToast} can={can}/>}
