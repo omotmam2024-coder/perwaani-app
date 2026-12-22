@@ -1,10 +1,24 @@
 export function compact(n) {
+  const units = [
+    [1e9, 'B'],
+    [1e6, 'M'],
+    [1e3, 'K'],
+  ];
+  const sign = n < 0 ? '-' : '';
   const abs = Math.abs(n);
   const trim = (x) => String(Math.round(x * 10) / 10);
-  if (abs >= 1e9) return `${trim(n / 1e9)}B`;
-  if (abs >= 1e6) return `${trim(n / 1e6)}M`;
-  if (abs >= 1e3) return `${trim(n / 1e3)}K`;
-  return String(Math.round(n));
+  for (let i = 0; i < units.length; i += 1) {
+    const [size, suffix] = units[i];
+    if (abs >= size) {
+      // Rounding can reach 1000 of this unit; promote to the next one up.
+      if (Math.round((abs / size) * 10) / 10 >= 1000 && i > 0) {
+        return `${sign}${trim(abs / units[i - 1][0])}${units[i - 1][1]}`;
+      }
+      return `${sign}${trim(abs / size)}${suffix}`;
+    }
+  }
+  if (Math.round(abs) >= 1000) return `${sign}1K`;
+  return `${sign}${Math.round(abs)}`;
 }
 
 const SPARK_W = 96;
@@ -60,7 +74,8 @@ export function MonthBars({ data = [], format = String, label }) {
   const bottom = 28;
   const plotW = W - left - right;
   const plotH = H - top - bottom;
-  const max = Math.max(0, ...data.map((d) => d.value));
+  const values = data.map((d) => Math.max(0, d.value));
+  const max = Math.max(0, ...values);
   const text = { fill: 'var(--muted)', fontSize: 12 };
 
   if (!data.length || max === 0) {
@@ -89,7 +104,7 @@ export function MonthBars({ data = [], format = String, label }) {
       ))}
       <line x1={left} x2={W - right} y1={top + plotH} y2={top + plotH} stroke="var(--rule)" strokeWidth="1" />
       {data.map((d, i) => {
-        const h = (d.value / max) * plotH;
+        const h = (values[i] / max) * plotH;
         const x = left + slot * i + (slot - barW) / 2;
         const latest = i === data.length - 1;
         return (
