@@ -157,7 +157,8 @@ describe("review fixes", () => {
     const t = sec(buildReport("transfers", "daily", "2026-12-22", data, TODAY), "records")[0].totals.cells;
     expect(Object.keys(t.sent)).toEqual([]);
     expect(Object.keys(t.fee)).toEqual([]);
-    expect(Object.keys(t.payout)).toEqual([]);
+    const f = sec(buildReport("transfers", "daily", "2026-12-22", data, TODAY), "figures")[0];
+    expect(f.items.map(i => Object.keys(i.value))).toEqual([[], []]);
   });
   it("top customers group by currency, then amount", () => {
     const data = { ...empty,
@@ -182,7 +183,7 @@ describe("review fixes", () => {
       cargo: [cargo({ id: 1, date: "2026-12-22", amount: 100, paid: 0 })] };
     const t = sec(buildReport("transfers", "daily", "2026-12-22", data, TODAY), "records")[0];
     expect(t.totals.cells.sent).toEqual({ $: 10 });
-    expect(t.totals.cells.payout).toEqual({ $: 10 });
+    expect(sec(buildReport("transfers", "daily", "2026-12-22", data, TODAY), "figures")[0].items[0].value).toEqual({ $: 10 });
     const l = sec(buildReport("cargo", "weekly", "2026-12-22", data, TODAY), "list")[0];
     expect(l.rows[0].ref).toBe("Rice");
   });
@@ -201,7 +202,71 @@ describe("review fixes", () => {
       { ...tr({ id: 2, ref: "B", sent: 10, cur: "USD", fee: 1, payout: 10, pcur: "USD", status: "Paid out" }), date: "2026-12-04" },
       { ...tr({ id: 3, ref: "C", sent: 50, cur: "SSP", fee: 1, payout: 5, pcur: "ETB" }), date: "2026-12-04" }] };
     const b = sec(buildReport("transfers", "monthly", "2026-12-10", data, TODAY), "breakdown")[0];
-    expect(b.rows[0].payout).toEqual({ ETB: 100, $: 10 });
+    expect(b.columns.map(c => c.label)).toEqual(["Period", "Count", "Sent", "Fees", "Waiting", "Paid out"]);
+    expect(b.rows[0].paidOut).toEqual({ ETB: 100, $: 10 });
+    expect(b.rows[0].waiting).toEqual({ ETB: 5 });
     expect(b.rows[0].count).toBe("3");
+  });
+});
+
+describe("final review fixes", () => {
+  const T = (o) => ({ ...tr(o), date: o.date || "2026-12-22" });
+  it("daily transfers split payouts into waiting and paid out; closed excluded", () => {
+    const data = { ...empty, transfers: [
+      T({ id: 1, ref: "A", sent: 10, cur: "SSP", fee: 1, payout: 100, pcur: "ETB", status: "Paid out" }),
+      T({ id: 2, ref: "B", sent: 10, cur: "SSP", fee: 1, payout: 40, pcur: "ETB" }),
+      T({ id: 3, ref: "C", sent: 10, cur: "SSP", fee: 1, payout: 7, pcur: "ETB", status: "Cancelled" })] };
+    const r = buildReport("transfers", "daily", "2026-12-22", data, TODAY);
+    const rec = sec(r, "records")[0], f = sec(r, "figures")[0];
+    expect(r.sections.indexOf(f)).toBe(r.sections.indexOf(rec) + 1);
+    expect(f.title).toBe("Payouts");
+    expect(f.items.map(i => [i.label, i.value])).toEqual([["Waiting to be paid out", { ETB: 40 }], ["Paid out", { ETB: 100 }]]);
+    expect(rec.totals.cells.payout).toBeUndefined();
+    expect(rec.rows[0].payout).toEqual({ ETB: 100 });
+  });
+  it("closed rows show dashes and a note only when present", () => {
+    const open = { ...empty, transfers: [T({ id: 1, ref: "A", sent: 10, cur: "SSP", fee: 1, payout: 5, pcur: "ETB" })] };
+    expect(sec(buildReport("transfers", "daily", "2026-12-22", open, TODAY), "records")[0].note).toBeUndefined();
+    const data = { ...empty, transfers: [T({ id: 1, ref: "A", sent: 10, cur: "SSP", fee: 1, payout: 5, pcur: "ETB", status: "Refunded" })] };
+    const rec = sec(buildReport("transfers", "daily", "2026-12-22", data, TODAY), "records")[0];
+    expect([rec.rows[0].sent, rec.rows[0].fee, rec.rows[0].payout]).toEqual(["—", "—", "—"]);
+    expect(rec.note).toBe("Cancelled and refunded transfers are listed but not counted in totals.");
+  });
+  it("monthly figures title names the months and the day range", () => {
+    const cur = buildReport("cargo", "monthly", "2026-12-10", empty, TODAY);
+    expect(sec(cur, "figures")[0].title).toBe("December 2026 vs November 2026 (days 1–22)");
+    const past = buildReport("cargo", "monthly", "2026-08-10", empty, TODAY);
+    expect(sec(past, "figures")[0].title).toBe("August 2026 vs July 2026");
+  });
+  it("monthly transfers figures include waiting payouts", () => {
+    const data = { ...empty, transfers: [T({ id: 1, ref: "A", sent: 10, cur: "SSP", fee: 1, payout: 5, pcur: "ETB" })] };
+    const f = sec(buildReport("transfers", "monthly", "2026-12-10", data, TODAY), "figures")[0];
+    expect(f.items.map(i => i.label)).toEqual(["Sent", "Fees", "Waiting to be paid out"]);
+    expect(f.items[2].value).toEqual({ ETB: 5 });
+  });
+  it("rankings keep up to 5 per currency in SSP, $, then alphabetical order", () => {
+    const list = [];
+    for (let i = 0; i < 7; i++) list.push(T({ id: i, ref: `S${i}`, sent: 1000 + i, cur: "SSP", fee: 0, payout: 1, pcur: "ETB" }));
+    list.push(T({ id: 20, ref: "E", sent: 5, cur: "ETB", fee: 0, payout: 1, pcur: "ETB" }), T({ id: 21, ref: "D", sent: 6, cur: "USD", fee: 0, payout: 1, pcur: "ETB" }));
+    const data = { ...empty, transfers: list.map((x, i) => ({ ...x, senderName: `N${i}`, amountPaid: 0 })) };
+    const top = sec(buildReport("transfers", "monthly", "2026-12-10", data, TODAY), "list")[0];
+    expect(top.rows.map(r => Object.keys(r.billed)[0])).toEqual(["SSP", "SSP", "SSP", "SSP", "SSP", "$", "ETB"]);
+    const wk = sec(buildReport("transfers", "weekly", "2026-12-22", data, TODAY), "list")[0];
+    expect(wk.rows.map(r => Object.keys(r.owed)[0])).toEqual(["SSP", "SSP", "SSP", "SSP", "SSP", "$", "ETB"]);
+    const all = sec(buildReport("transfers", "monthly", "2026-12-10", data, TODAY), "list")[1];
+    expect(all.rows).toHaveLength(9);
+    expect(all.rows.map(r => Object.keys(r.owed)[0]).slice(-2)).toEqual(["$", "ETB"]);
+    expect(all.rows[0].owed.SSP).toBeGreaterThan(all.rows[1].owed.SSP);
+  });
+  it("invoices without a currency default to $", () => {
+    const data = { ...empty, invoices: [{ invoice_no: "I", invoice_date: "2026-12-22", record_type: "cargo", subtotal: 5, tax: 0, total: 5 }] };
+    const rec = sec(buildReport("invoices", "daily", "2026-12-22", data, TODAY), "records")[0];
+    expect(rec.totals.cells.total).toEqual({ $: 5 });
+  });
+  it("undated records add a note; none adds none", () => {
+    const data = { ...empty, cargo: [cargo({ id: 1, date: "", amount: 5 }), cargo({ id: 2, date: "bad", amount: 5 }), cargo({ id: 3, date: "2026-12-22", amount: 5 })] };
+    expect(buildReport("cargo", "daily", "2026-12-22", data, TODAY).notes).toEqual(["2 records without a date are not included."]);
+    expect(buildReport("cargo", "daily", "2026-12-22", { ...empty, cargo: [data.cargo[2]] }, TODAY).notes).toEqual([]);
+    expect(buildReport("cargo", "daily", "2026-12-22", { ...data, cargo: [data.cargo[0]] }, TODAY).notes).toEqual(["1 record without a date is not included."]);
   });
 });

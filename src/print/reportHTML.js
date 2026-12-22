@@ -63,7 +63,8 @@ function sectionHTML(sec) {
   }
   const rows = sec.rows || [];
   if (sec.kind === "records") {
-    return `<section class="rp-section">${h}${rows.length ? tableHTML(sec.columns, rows, sec.totals) : EMPTY}</section>`;
+    const note = rows.length && sec.note ? `<p class="rp-note">${esc(sec.note)}</p>` : "";
+    return `<section class="rp-section">${h}${rows.length ? tableHTML(sec.columns, rows, sec.totals) : EMPTY}${note}</section>`;
   }
   if (sec.kind === "breakdown") {
     const any = rows.some(r => Number(r.count) > 0);
@@ -82,6 +83,7 @@ export function buildReportHTML(report, { printedBy = "", printedAt = "" } = {})
   return `<style>@page { @bottom-left { content: "Perwaani · ${cssStr(title)}" } }</style>`
     + `<div class="rp-page"><header class="rp-head"><div class="rp-brand"><img class="rp-logo" src="${esc(printLogoUrl())}" alt="Perwaani"><div><div class="rp-company">PER WAANI GENERAL TRADING &amp; INVESTMENT CO. LTD</div><div class="rp-addr">${esc(COMPANY_ADDRESS)}<br>${phones}</div></div></div>`
     + `<div class="rp-meta"><div class="rp-title">${esc(title)}</div><div class="rp-period">${esc(report.periodLabel)}</div><div class="rp-printed">Printed by ${esc(printedBy)} · ${esc(printedAt)}</div></div></header>`
+    + (report.notes || []).map(n => `<p class="rp-note">${esc(n)}</p>`).join("")
     + (report.sections || []).map(sectionHTML).join("")
     + `<footer class="rp-foot">Perwaani General Trading &amp; Investment Co. Ltd · ${esc(title)} · Printed ${esc(printedAt)}</footer></div>`;
 }
@@ -103,6 +105,7 @@ export const REPORT_STYLES = `@page{size:A4;margin:14mm 12mm 16mm;@bottom-right{
 .rp-r{text-align:right!important;white-space:nowrap}.rp-nw,.rp-money{white-space:nowrap}
 .rp-total td{font-weight:800;border-top:2px solid #16204a;border-bottom:none;color:#16204a}
 .rp-zero,.rp-muted{color:#6b7493}.rp-up{color:#16204a;font-weight:700}.rp-down{color:#c1352b;font-weight:700}
+.rp-note{margin-top:6px;font-size:10px;color:#6b7493}
 .rp-empty{margin-top:10px;padding:14px;text-align:center;color:#6b7493;border:1px dashed #d8dde8}
 .rp-figs{display:grid;grid-template-columns:repeat(3,1fr);gap:12px;margin-top:10px}
 .rp-fig{border:1px solid #d8dde8;border-top:3px solid #2b3990;padding:10px 12px}

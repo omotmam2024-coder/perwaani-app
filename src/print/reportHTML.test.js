@@ -119,3 +119,13 @@ describe("buildReportHTML", () => {
     expect(buildReportHTML({ ...base, sections: [] }, opts)).toContain('<span class="rp-nw">+211');
   });
 });
+
+describe("notes", () => {
+  it("renders escaped notes under the letterhead and the records note", () => {
+    const rep = { ...base, notes: ["<b>1</b> record"], sections: [{ kind: "records", title: "R", columns: cols, rows: [{ date: "d", parties: "p", billed: "—" }], note: "Cancelled <i>x</i>" }] };
+    const html = buildReportHTML(rep, {});
+    expect(html).toContain('<p class="rp-note">&lt;b&gt;1&lt;/b&gt; record</p>');
+    expect(html).toContain("Cancelled &lt;i&gt;x&lt;/i&gt;");
+    expect(buildReportHTML({ ...base, sections: [] }, {})).not.toContain("rp-note");
+  });
+});

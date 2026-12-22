@@ -116,7 +116,7 @@ function transferEntries(list) {
 const FOR = { cargo: "Cargo", tickets: "Ticket", bookings: "Booking" };
 function invoiceEntries(list) {
   return list.map(x => ({
-    date: validDate(x.invoice_date), ref: x.invoice_no || "", name: "", cur: x.currency || "SSP",
+    date: validDate(x.invoice_date), ref: x.invoice_no || "", name: "", cur: x.currency || "$",
     billed: num(x.total), paid: 0, owed: 0, raw: x, kind: "invoice",
   }));
 }
@@ -142,7 +142,7 @@ const COLS = {
 const BREAK_COLS = {
   money: [L("period", "Period"), R("count", "Count"), R("billed", "Billed"), R("paid", "Collected"), R("owed", "Owed")],
   invoices: [L("period", "Period"), R("count", "Count"), R("total", "Total")],
-  transfers: [L("period", "Period"), R("count", "Count"), R("sent", "Sent"), R("fee", "Fees"), R("payout", "Paid out")],
+  transfers: [L("period", "Period"), R("count", "Count"), R("sent", "Sent"), R("fee", "Fees"), R("waiting", "Waiting"), R("paidOut", "Paid out")],
 };
 const TITLES = { cargo: "Cargo", ticketing: "Ticketing", invoices: "Invoices", transfers: "Transfers" };
 const s = v => (v == null ? "" : String(v));
@@ -162,8 +162,10 @@ function recordRow(type, e) {
     return { invoiceNo: e.ref, date, for: FOR[x.record_type] || s(x.record_type),
       subtotal: cell(e.cur, num(x.subtotal)), tax: cell(e.cur, num(x.tax)), total: cell(e.cur, e.billed), issuedBy: s(x.issued_by) };
   }
+  // Cancelled/Refunded rows are listed but their money is not counted: show a dash.
+  const money = (c, n) => (e.closed ? "—" : cell(c, n));
   return { ref: e.ref, date, parties: arrow(x.senderName, x.receiverName), route: arrow(x.senderOffice, x.receiverOffice),
-    sent: cell(e.cur, num(x.amountSent)), fee: cell(e.cur, num(x.fee)), payout: cell(payCur(x, e), num(x.payoutAmount)),
+    sent: money(e.cur, num(x.amountSent)), fee: money(e.cur, num(x.fee)), payout: money(payCur(x, e), num(x.payoutAmount)),
     status: statusLabel(x.status), receivedBy: s(x.receivedBy) };
 }
 
@@ -177,11 +179,10 @@ function totalsFor(type, entries) {
     return { label: "Total", cells };
   }
   if (type === "transfers") {
-    cells.sent = m(); cells.fee = m(); cells.payout = m();
+    cells.sent = m(); cells.fee = m();
     for (const e of entries) {
       if (e.closed) continue;
       addTo(cells.sent, e.cur, e.billed); addTo(cells.fee, e.cur, e.fee);
-      addTo(cells.payout, payCur(e.raw, e), num(e.raw.payoutAmount));
     }
     return { label: "Total", cells };
   }
@@ -190,13 +191,21 @@ function totalsFor(type, entries) {
   return { label: "Total", cells };
 }
 
+// Payouts split into waiting (open, not yet paid out) and paid out, per payout currency.
+function payoutSplit(entries) {
+  const waiting = {}, paidOut = {};
+  for (const e of entries) {
+    if (e.closed) continue;
+    addTo(e.raw.status === "Paid out" ? paidOut : waiting, payCur(e.raw, e), num(e.raw.payoutAmount));
+  }
+  return { waiting, paidOut };
+}
+
 function breakdownRow(type, label, entries) {
   const t = totalsFor(type, entries).cells;
   const row = { period: label, count: String(entries.length) };
   if (type === "transfers") {
-    const payout = {};
-    for (const e of entries) if (e.raw.status === "Paid out") addTo(payout, payCur(e.raw, e), num(e.raw.payoutAmount));
-    return { ...row, sent: t.sent, fee: t.fee, payout };
+    return { ...row, sent: t.sent, fee: t.fee, ...payoutSplit(entries) };
   }
   return { ...row, ...t };
 }
@@ -209,15 +218,23 @@ function breakdownSection(type, p, entries, periodId) {
   return { kind: "breakdown", title: `By ${periodId === "weekly" ? "day" : "week"}`, columns: BREAK_COLS[kind], rows, totals: { label: "Total", cells: { count, ...cells } } };
 }
 
+const curRank = c => (c === "SSP" ? 0 : c === "$" ? 1 : 2);
+const byCur = (a, b) => curRank(a) - curRank(b) || a.localeCompare(b);
+// Keeps at most `limit` items per currency (all when no limit); groups come out in currency order.
+function limitPerCur(items, limit) {
+  const seen = {};
+  return items.filter(g => { seen[g.cur] = (seen[g.cur] || 0) + 1; return !limit || seen[g.cur] <= limit; });
+}
+
 function owedListSection(type, title, entries, limit) {
-  const owing = entries.filter(e => e.owed > OWED_EPS).sort((a, b) => b.owed - a.owed || byDateRef(a, b));
-  const rows = (limit ? owing.slice(0, limit) : owing).map(e => ({
+  const owing = entries.filter(e => e.owed > OWED_EPS)
+    .sort((a, b) => byCur(a.cur, b.cur) || b.owed - a.owed || byDateRef(a, b));
+  const rows = limitPerCur(owing, limit).map(e => ({
     date: e.date || "", ref: e.ref, name: e.name, owed: cell(e.cur, e.owed),
   }));
   return { kind: "list", title, columns: [L("date", "Date"), L("ref", "Ref"), L("name", "Customer"), R("owed", "Owed")], rows };
 }
 
-const curRank = c => (c === "SSP" ? 0 : c === "$" ? 1 : 2);
 function topCustomers(type, entries, limit) {
   const map = new Map();
   for (const e of entries) {
@@ -226,8 +243,8 @@ function topCustomers(type, entries, limit) {
     const g = map.get(key) || { name: e.name, cur: e.cur, count: 0, billed: 0 };
     g.count += 1; g.billed += e.billed; map.set(key, g);
   }
-  const rows = [...map.values()].sort((a, b) => curRank(a.cur) - curRank(b.cur) || a.cur.localeCompare(b.cur) || b.billed - a.billed || a.name.localeCompare(b.name)).slice(0, limit)
-    .map(g => ({ name: g.name, count: String(g.count), billed: cell(g.cur, g.billed) }));
+  const sorted = [...map.values()].sort((a, b) => byCur(a.cur, b.cur) || b.billed - a.billed || a.name.localeCompare(b.name));
+  const rows = limitPerCur(sorted, limit).map(g => ({ name: g.name, count: String(g.count), billed: cell(g.cur, g.billed) }));
   return { kind: "list", title: "Top customers", columns: [L("name", "Customer"), R("count", "Count"), R("billed", "Billed")], rows };
 }
 
@@ -238,12 +255,27 @@ function figureChange(now, prev) {
   return pctChange(now[c] || 0, prev[c] || 0);
 }
 
-function figuresSection(type, now, prev) {
+function figuresTitle(p, todayISO) {
+  const pm = localDate(p.prevStart);
+  let title = `${p.label} vs ${MONTHS[pm.getMonth()]} ${pm.getFullYear()}`;
+  if (todayISO >= p.start && todayISO < p.end) {
+    const day = localDate(todayISO).getDate();
+    title += day === 1 ? " (day 1)" : ` (days 1–${day})`;
+  }
+  return title;
+}
+
+function figuresSection(type, now, prev, p, todayISO) {
   const tn = totalsFor(type, now).cells, tp = totalsFor(type, prev).cells;
-  const labels = type === "invoices" ? [["total", "Total invoiced"]]
-    : type === "transfers" ? [["sent", "Sent"], ["fee", "Fees"]]
-      : [["billed", "Billed"], ["paid", "Collected"], ["owed", "Owed"]];
-  return { kind: "figures", title: "This month vs last month", items: labels.map(([k, label]) => ({ label, value: tn[k], change: figureChange(tn[k], tp[k]) })) };
+  let items;
+  if (type === "transfers") {
+    const wn = payoutSplit(now).waiting, wp = payoutSplit(prev).waiting;
+    items = [["Sent", tn.sent, tp.sent], ["Fees", tn.fee, tp.fee], ["Waiting to be paid out", wn, wp]];
+  } else {
+    const labels = type === "invoices" ? [["total", "Total invoiced"]] : [["billed", "Billed"], ["paid", "Collected"], ["owed", "Owed"]];
+    items = labels.map(([k, label]) => [label, tn[k], tp[k]]);
+  }
+  return { kind: "figures", title: figuresTitle(p, todayISO), items: items.map(([label, value, before]) => ({ label, value, change: figureChange(value, before) })) };
 }
 
 const SIGN = { kind: "signatures", labels: ["Prepared by", "Checked by"] };
@@ -258,7 +290,15 @@ export function buildReport(type, period, anchorISO, data, todayISO) {
     sections.push({
       kind: "records", title: `${name} records`, columns: COLS[type],
       rows: entries.map(e => recordRow(type, e)), totals: totalsFor(type, entries),
+      ...(type === "transfers" && entries.some(e => e.closed) ? { note: "Cancelled and refunded transfers are listed but not counted in totals." } : {}),
     });
+    if (type === "transfers") {
+      const { waiting, paidOut } = payoutSplit(entries);
+      sections.push({ kind: "figures", title: "Payouts", items: [
+        { label: "Waiting to be paid out", value: waiting, change: null },
+        { label: "Paid out", value: paidOut, change: null },
+      ] });
+    }
     sections.push(SIGN);
   } else if (period === "weekly") {
     sections.push(breakdownSection(type, p, entries, period));
@@ -266,7 +306,7 @@ export function buildReport(type, period, anchorISO, data, todayISO) {
     sections.push(SIGN);
   } else {
     const prev = within(all, p.prevStart, p.prevEnd);
-    sections.push(figuresSection(type, entries, prev));
+    sections.push(figuresSection(type, entries, prev, p, todayISO));
     sections.push(breakdownSection(type, p, entries, period));
     if (type !== "invoices") {
       sections.push(topCustomers(type, entries, 5));
@@ -274,5 +314,7 @@ export function buildReport(type, period, anchorISO, data, todayISO) {
     }
   }
   const periodName = REPORT_PERIODS.find(x => x.id === period)?.label || period;
-  return { type, period, title: `${name} report — ${periodName}`, periodLabel: p.label, sections };
+  const undated = all.filter(e => !e.date).length;
+  const notes = undated ? [`${undated} ${undated === 1 ? "record without a date is" : "records without a date are"} not included.`] : [];
+  return { type, period, title: `${name} report — ${periodName}`, periodLabel: p.label, notes, sections };
 }

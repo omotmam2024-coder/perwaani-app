@@ -48,7 +48,7 @@ test('monthly uses a month input', async () => {
   await userEvent.click(screen.getByRole('button', { name: 'Monthly' }));
   expect(screen.getByLabelText('Report date')).toHaveAttribute('type', 'month');
   expect(srcdoc()).toContain('Cargo report — Monthly');
-  expect(srcdoc()).toContain('This month vs last month');
+  expect(srcdoc()).toContain('December 2026 vs November 2026 (days 1–22)');
 });
 
 test('a failed invoices load shows the error and other tabs still work', async () => {
@@ -148,4 +148,34 @@ test('preview height follows the content and can shrink back to A4', () => {
   expect(frame.style.height).toBe('3000px');
   load(400);
   expect(frame.style.height).toBe('1123px');
+});
+
+test('incomplete typed dates are ignored, valid ones accepted, empty falls back to today', () => {
+  render(<Reports {...base} />);
+  const input = screen.getByLabelText('Report date');
+  input.setAttribute('type', 'text'); // Firefox/Safari desktop render month inputs as text
+  fireEvent.change(input, { target: { value: '2026-1' } });
+  expect(srcdoc()).toContain('Tuesday 22 December 2026');
+  fireEvent.change(input, { target: { value: '2026-12-10' } });
+  expect(srcdoc()).toContain('Thursday 10 December 2026');
+  fireEvent.change(input, { target: { value: '' } });
+  expect(srcdoc()).toContain('Tuesday 22 December 2026');
+});
+
+test('monthly input ignores a bad month', async () => {
+  render(<Reports {...base} />);
+  await userEvent.click(screen.getByRole('button', { name: 'Monthly' }));
+  const input = screen.getByLabelText('Report date');
+  input.setAttribute('type', 'text');
+  fireEvent.change(input, { target: { value: '2026-13' } });
+  expect(srcdoc()).toContain('December 2026');
+  fireEvent.change(input, { target: { value: '2026-08' } });
+  expect(srcdoc()).toContain('August 2026');
+});
+
+test('the printed time is the click time', async () => {
+  render(<Reports {...base} />);
+  vi.setSystemTime(new Date('2026-12-22T15:45:00'));
+  await userEvent.click(screen.getByRole('button', { name: /Print/ }));
+  expect(printInNewWindow.mock.calls[0][0]).toContain('22 Dec 2026, 15:45');
 });

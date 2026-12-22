@@ -53,14 +53,36 @@ export function Reports({ cargo, tickets, bookings, transfers = [], transfersMis
     : null;
 
   const report = blocked ? null : buildReport(type, period, anchor, { cargo, tickets, bookings, transfers, invoices: inv.rows }, today);
-  const body = report ? buildReportHTML(report, { printedBy: userName || "—", printedAt: printedAtOf(new Date()) }) : null;
-  const doc = body ? buildPrintDocument(body, REPORT_STYLES) : null;
+  const render = printedAt => (report ? buildReportHTML(report, { printedBy: userName || "—", printedAt }) : null);
+  const preview = render(printedAtOf(new Date()));
+  const doc = preview ? buildPrintDocument(preview, REPORT_STYLES) : null;
 
-  const print = () => { if (body) printInNewWindow(body, REPORT_STYLES); };
+  // The printed time is the moment of the click, not of the last render.
+  const print = () => { const body = render(printedAtOf(new Date())); if (body) printInNewWindow(body, REPORT_STYLES); };
+
+  // The input keeps its own draft so half-typed text isn't fought; only a complete valid value moves the anchor.
+  const shown = period === "monthly" ? anchor.slice(0, 7) : anchor;
+  const [draft, setDraft] = useState(shown);
+  useEffect(() => { setDraft(shown); }, [shown]);
   const onDate = e => {
     const v = e.target.value;
-    const next = !v ? today : period === "monthly" ? `${v}-01` : v;
-    setAnchor(reportPeriod(period, next, today).start > today ? today : next);
+    setDraft(v);
+    let next;
+    if (!v) next = today;
+    else if (period === "monthly") {
+      const m = /^(\d{4})-(\d{2})$/.exec(v);
+      if (!m || Number(m[2]) < 1 || Number(m[2]) > 12) return;
+      next = `${v}-01`;
+    } else {
+      const m = /^(\d{4})-(\d{2})-(\d{2})$/.exec(v);
+      if (!m) return;
+      const d = parse(v);
+      if (isoOf(d) !== v) return;
+      next = v;
+    }
+    const clamped = reportPeriod(period, next, today).start > today ? today : next;
+    setAnchor(clamped);
+    if (clamped !== next) setDraft(period === "monthly" ? clamped.slice(0, 7) : clamped);
   };
 
   // The sheet is always laid out at A4 width, then scaled to fit the space.
@@ -94,7 +116,7 @@ export function Reports({ cargo, tickets, bookings, transfers = [], transfersMis
           {REPORT_PERIODS.map(p => <button key={p.id} type="button" aria-pressed={period === p.id} onClick={() => setPeriod(p.id)}>{p.label}</button>)}
         </div>
         <input className="input" aria-label="Report date" type={period === "monthly" ? "month" : "date"}
-          value={period === "monthly" ? anchor.slice(0, 7) : anchor} onChange={onDate}/>
+          value={draft} onChange={onDate}/>
         <button type="button" className="btn btn-secondary" onClick={() => setAnchor(stepAnchor(period, anchor, -1))}>‹ Previous</button>
         <button type="button" className="btn btn-secondary" disabled={nextDisabled} onClick={() => setAnchor(stepAnchor(period, anchor, 1))}>Next ›</button>
       </div>
