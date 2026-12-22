@@ -173,7 +173,7 @@ export function buildTransferReceiptHTML(t) {
     +   row("Commission", "العمولة", amt(t.sentCurrency, t.fee))
     +   row("Receiver collects", "المبلغ المستلم", `${amt(t.payoutCurrency, t.payoutAmount)} at ${esc(t.receiverOffice || "")}`,
           `<span class="sf-code-wrap">Pickup code <b class="sf-code">${esc(t.pickupCode)}</b></span>`)
-    +   `<div class="sf-row sf-last"><span class="sf-en">Cashier Sign:</span><span class="sf-val"></span><span class="sf-ar" dir="rtl" lang="ar">توقيع الصراف:</span>`
+    +   `<div class="sf-row sf-last"><span class="sf-en">Cashier Sign:</span><span class="sf-val">${esc(t.receivedBy || "")}</span><span class="sf-ar" dir="rtl" lang="ar">توقيع الصراف:</span>`
     +     `<span class="sf-en sf-gap">Branch:</span><span class="sf-val">${esc(office)}</span><span class="sf-ar" dir="rtl" lang="ar">الفرع:</span></div>`
     +   paidOut
     + `</div>`

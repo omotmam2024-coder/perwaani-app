@@ -57,6 +57,8 @@ create table if not exists public.transfers (
   remarks          text,
   created_at       timestamptz not null default now()
 );
+-- Who took the sender's money; filled in by transfers-received-by.sql's trigger.
+alter table public.transfers add column if not exists received_by text;
 
 -- Access: nothing for visitors; roles for signed-in users.
 revoke all on public.transfers from anon;
@@ -68,7 +70,7 @@ grant insert, update, delete on public.transfers to authenticated;
 grant select (id, ref, transfer_date, sender_name, sender_phone, sender_office,
               receiver_name, receiver_phone, receiver_office, amount_sent, sent_currency,
               fee, rate, payout_amount, payout_currency, amount_paid, status,
-              paid_out_at, paid_out_by, collector_name, collector_id, remarks, created_at)
+              paid_out_at, paid_out_by, collector_name, collector_id, remarks, created_at, received_by)
   on public.transfers to authenticated;
 alter table public.transfers enable row level security;
 

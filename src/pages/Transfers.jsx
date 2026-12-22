@@ -211,7 +211,7 @@ export function Transfers({ data, setData, toast, can, missing }) {
           <thead><tr><th>Reference</th><th>Sender and receiver</th><th>Route</th><th className="r">Sent</th><th className="r">To pay out</th><th>Status</th><th className="r"><span className="sr-only">Actions</span></th></tr></thead>
           <tbody>{filtered.map(r=>{const owed=owedOf(r);return(
             <tr key={r.id}>
-              <td><TagId>{r.ref}</TagId><div className="who-sub" style={{marginTop:4}}>{r.date||""}</div></td>
+              <td><TagId>{r.ref}</TagId><div className="who-sub" style={{marginTop:4}}>{r.date||""}</div>{r.receivedBy&&<div className="who-sub" title="Received the money">by {r.receivedBy}</div>}</td>
               <td className="tr-people"><div className="who" title={r.senderName}>{r.senderName||"—"}</div><div className="who-sub" title={r.receiverName}>to {r.receiverName||"—"}</div></td>
               <td><Route from={r.senderOffice} to={r.receiverOffice} icon="transfer"/></td>
               <td className="r amt">{money(r.sentCurrency,r.amountSent)}<div className="who-sub">fee {fmt(r.fee)}</div>{owed>OWED_EPS&&<div className="who-sub" style={{color:"var(--owed)",fontWeight:600}}>owes {fmt(owed)}</div>}</td>
@@ -244,6 +244,7 @@ export function Transfers({ data, setData, toast, can, missing }) {
               <Field id="tr-sphone" label="Phone" error={errors.senderPhone}><input {...ctl("tr-sphone",errors.senderPhone)} type="tel" {...f("senderPhone")}/></Field>
               <Field id="tr-soffice" label="Sending office" required error={errors.senderOffice}><input {...ctl("tr-soffice",errors.senderOffice)} list="offices" {...f("senderOffice")}/></Field>
               <Field id="tr-date" label="Date" required error={errors.date}><input {...ctl("tr-date",errors.date)} type="date" {...f("date")}/></Field>
+              {editing&&<Field id="tr-recby" label="Received by" hint="Filled in when the transfer was saved; can't be changed"><input {...ctl("tr-recby")} value={form.receivedBy||"Not recorded"} readOnly disabled/></Field>}
             </div></fieldset>
             <fieldset className="fieldset"><legend>Receiver</legend><div className="fields">
               <Field id="tr-rname" label="Name" required error={errors.receiverName} span><input {...ctl("tr-rname",errors.receiverName)} autoComplete="off" {...f("receiverName")}/></Field>

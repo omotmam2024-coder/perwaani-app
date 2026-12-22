@@ -50,6 +50,12 @@ test('database rows round-trip', () => {
   expect(transferToDB(transferFromDB(row))).toEqual(row);
 });
 
+test('received_by is read but never sent', () => {
+  const t = transferFromDB({ received_by: 'Thape Omot' });
+  expect(t.receivedBy).toBe('Thape Omot');
+  expect(transferToDB({ ...t, receivedBy: 'Someone else' })).not.toHaveProperty('received_by');
+});
+
 test('blank amount paid means paid in full', () => {
   const t = transferFromDB({ amount_sent: 1000, fee: 50, amount_paid: null });
   expect(totalDue(t)).toBe(1050);
