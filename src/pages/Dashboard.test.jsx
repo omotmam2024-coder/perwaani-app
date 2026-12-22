@@ -10,8 +10,7 @@ const base = { cargo: [], tickets: [], bookings: [], transfers: [], onNavigate: 
 
 test('empty data shows settled states and no broken numbers', () => {
   const { container } = render(<Dashboard {...base} />);
-  expect(screen.getByText('Nobody owes anything.')).toBeInTheDocument();
-  expect(screen.getByText('All settled')).toBeInTheDocument();
+    expect(screen.getByText('All settled')).toBeInTheDocument();
   expect(container.textContent).not.toMatch(/NaN|Infinity/);
 });
 
@@ -23,34 +22,16 @@ const owing = {
 
 test('amounts stay in their own currencies', () => {
   const { container } = render(<Dashboard {...owing} />);
-  expect(screen.getAllByText(/SSP 600/).length).toBeGreaterThan(0);
-  expect(screen.getAllByText(/\$ 20/).length).toBeGreaterThan(0);
+  const lines = [...container.querySelectorAll('.ov-line.owed')].map(n => n.textContent);
+  expect(lines).toEqual(['SSP600', '$20']);
   expect(container.textContent).not.toMatch(/620/);
 });
 
-test('clicking a debtor opens its register', async () => {
+test('the largest debt opens its register', async () => {
   const onNavigate = vi.fn();
   render(<Dashboard {...owing} onNavigate={onNavigate} />);
-  await userEvent.click(screen.getByRole('button', { name: /Akol/ }));
+  await userEvent.click(screen.getByText(/owed by Akol/).closest('.ov-att').querySelector('button'));
   expect(onNavigate).toHaveBeenCalledWith('cargo');
-});
-
-test('choosing a period marks it pressed', async () => {
-  render(<Dashboard {...owing} />);
-  const btn = screen.getByRole('button', { name: 'Last 3 months' });
-  await userEvent.click(btn);
-  expect(btn).toHaveAttribute('aria-pressed', 'true');
-});
-
-test('old records open on All time with no change chips', () => {
-  const { container } = render(<Dashboard {...owing} />);
-  expect(screen.getByRole('button', { name: 'All time' })).toHaveAttribute('aria-pressed', 'true');
-  expect(container.textContent).not.toMatch(/[▲▼]/);
-});
-
-test('missing transfers say Not set up', () => {
-  render(<Dashboard {...base} transfersMissing />);
-  expect(screen.getByText('Not set up')).toBeInTheDocument();
 });
 
 test('an owed ETB transfer gets its own line', () => {
@@ -76,4 +57,79 @@ test('a waiting transfer row shows the waiting label', () => {
 test('the inline type icon is labelled for small screens', () => {
   render(<Dashboard {...base} transfers={[tr()]} />);
   expect(screen.getAllByRole('img', { name: 'Transfer' }).length).toBeGreaterThan(0);
+});
+
+const fl = o => ({ id: 'f1', flightDate: '2026-12-16', hireUsd: 500, otherCostsUsd: 0, rateSspPerUsd: 1000, ...o });
+const loaded = {
+  cargo: [{ id: 'c1', senderName: 'Akol', description: 'Boxes', amount: 600000, amountPaid: 600000, receivingDate: '2026-12-15', flightId: 'f1' }],
+  tickets: [{ id: 't1', passengerName: 'P', from: 'Juba', to: 'Nairobi', fees: 200, amountPaid: 200, date: '2026-12-15', flightId: 'f1' }],
+  bookings: [{ id: 'b1', passengerName: 'Q', from: 'Juba', to: 'Nairobi', total: 311.67, amountPaid: 311.67, bookingDate: '2026-12-15', flightId: 'f1' }],
+};
+
+test('shows profit after plane hire for a rated flight', () => {
+  render(<Dashboard {...base} {...loaded} flights={[fl()]} />);
+  expect(screen.getByRole('heading', { name: 'Profit after plane hire' })).toBeInTheDocument();
+  expect(screen.getAllByText('$611.67').length).toBeGreaterThan(0);
+});
+
+test('an unrated flight says Rate needed, not $0', () => {
+  render(<Dashboard {...base} {...loaded} flights={[fl({ rateSspPerUsd: null })]} />);
+  expect(document.querySelector('.ov-fig')).toHaveTextContent('Rate needed');
+  expect(document.querySelector('.ov-fig').textContent).not.toMatch(/\$0/);
+});
+
+test('no flights says No flights yet', () => {
+  const { container } = render(<Dashboard {...base} flights={[]} />);
+  expect(screen.getByText('No flights yet')).toBeInTheDocument();
+  expect(container.textContent).not.toMatch(/NaN|Infinity/);
+});
+
+test('a negative profit is red with a minus sign', () => {
+  render(<Dashboard {...base} flights={[fl()]} />);
+  const fig = document.querySelector('.ov-fig');
+  expect(fig).toHaveClass('neg');
+  expect(fig.textContent).toMatch(/^-/);
+});
+
+test('range buttons mark the chosen one pressed', async () => {
+  render(<Dashboard {...base} flights={[fl()]} />);
+  expect(screen.getByRole('button', { name: '1M' })).toHaveAttribute('aria-pressed', 'true');
+  const btn = screen.getByRole('button', { name: '3M' });
+  await userEvent.click(btn);
+  expect(btn).toHaveAttribute('aria-pressed', 'true');
+});
+
+test('Record flight and New cargo navigate', async () => {
+  const onNavigate = vi.fn();
+  render(<Dashboard {...base} onNavigate={onNavigate} />);
+  await userEvent.click(screen.getByRole('button', { name: /Record flight/ }));
+  expect(onNavigate).toHaveBeenCalledWith('flights');
+  await userEvent.click(screen.getAllByRole('button', { name: /New cargo/ })[0]);
+  expect(onNavigate).toHaveBeenCalledWith('cargo');
+});
+
+test('an attention item opens its page', async () => {
+  const onNavigate = vi.fn();
+  render(<Dashboard {...base} onNavigate={onNavigate} flights={[fl({ rateSspPerUsd: null })]} />);
+  expect(screen.getByText('1 flight needs a rate')).toBeInTheDocument();
+  await userEvent.click(screen.getAllByRole('button', { name: 'Open' })[0]);
+  expect(onNavigate).toHaveBeenCalledWith('flights');
+});
+
+test('missing transfers say Not set up and the page never says Atlas', () => {
+  const { container } = render(<Dashboard {...base} transfersMissing />);
+  expect(screen.getByText('Not set up')).toBeInTheDocument();
+  expect(container.textContent).not.toMatch(/Atlas/);
+});
+
+test('latest activity lists the newest records', () => {
+  render(<Dashboard {...base} {...loaded} flights={[fl()]} />);
+  expect(screen.getByRole('heading', { name: 'Latest activity' })).toBeInTheDocument();
+  expect(screen.getByText('Akol')).toBeInTheDocument();
+});
+
+test('the ring shows the income split', () => {
+  render(<Dashboard {...base} {...loaded} flights={[fl()]} />);
+  expect(screen.getByText('Where flight income comes from')).toBeInTheDocument();
+  expect(document.querySelector('.ov-legend')).toHaveTextContent('Cargo');
 });

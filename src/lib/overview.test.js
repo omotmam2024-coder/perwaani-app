@@ -74,6 +74,10 @@ describe("profitSeries", () => {
     expect(s.map(p => p.label)).toEqual(["Jul", "Aug", "Sep", "Oct", "Nov", "Dec"]);
     expect(s[5].value).toBe(-1200);
   });
+  it("monthly buckets leave out flights dated after today", () => {
+    const r = flightRows([flight({ id: "a", flightDate: "2026-12-22" }), flight({ id: "b", flightDate: "2026-12-23" })], {});
+    expect(profitSeries(r, "3m", now).at(-1).value).toBe(-600);
+  });
   it("ignores unrated and bad dates", () => {
     const r = flightRows([flight({ rateSspPerUsd: null }), flight({ flightDate: "x" }), flight()], data);
     expect(profitSeries(r, "1m", now).at(-1).value).toBe(500);

@@ -72,6 +72,7 @@ export function profitSummary(rows = [], range) {
 }
 
 export function profitSeries(rows = [], id, now) {
+  const tomorrow = iso(new Date(now.getFullYear(), now.getMonth(), now.getDate() + 1));
   const ratedRows = rows.filter(r => r.rated && r.date);
   if (id === "1m") {
     const out = [];
@@ -88,7 +89,7 @@ export function profitSeries(rows = [], id, now) {
   for (let i = n - 1; i >= 0; i--) {
     const d = new Date(now.getFullYear(), now.getMonth() - i, 1);
     const key = `${d.getFullYear()}-${pad(d.getMonth() + 1)}`;
-    const value = ratedRows.filter(r => r.date.slice(0, 7) === key).reduce((s, r) => s + (r.profitUsd || 0), 0);
+    const value = ratedRows.filter(r => r.date < tomorrow && r.date.slice(0, 7) === key).reduce((s, r) => s + (r.profitUsd || 0), 0);
     out.push({ label: MONTHS[d.getMonth()], value: cents(value) });
   }
   return out;

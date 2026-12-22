@@ -129,3 +129,105 @@ export function MonthBars({ data = [], format = String, label }) {
     </svg>
   );
 }
+
+const pickLabels = (n, max = 5) => {
+  if (n <= max) return Array.from({ length: n }, (_, i) => i);
+  const out = new Set();
+  for (let k = 0; k < max; k += 1) out.add(Math.round((k * (n - 1)) / (max - 1)));
+  return [...out];
+};
+
+export function LineChart({ points = [], format = String, label }) {
+  const W = 800;
+  const H = 260;
+  const left = 56;
+  const right = 16;
+  const top = 14;
+  const bottom = 30;
+  const plotW = W - left - right;
+  const plotH = H - top - bottom;
+  const text = { fill: 'var(--muted)', fontSize: 13 };
+  const values = points.map((p) => Number(p.value) || 0);
+  const max = Math.max(0, ...values);
+  const min = Math.min(0, ...values);
+  const span = max - min || 1;
+  const y = (v) => top + plotH - ((v - min) / span) * plotH;
+  const x = (i) => (points.length < 2 ? left + plotW / 2 : left + (i * plotW) / (points.length - 1));
+  const coords = values.map((v, i) => `${+x(i).toFixed(1)},${+y(v).toFixed(1)}`);
+  const flat = values.length < 2;
+  const linePts = flat ? `${left},${y(values[0] || 0)} ${W - right},${y(values[0] || 0)}` : coords.join(' ');
+  const baseY = y(0);
+  const area = flat ? null : `${left},${baseY} ${linePts} ${W - right},${baseY}`;
+  const ticks = [max, (max + min) / 2, min];
+  const hasNeg = min < 0;
+
+  return (
+    <svg viewBox={`0 0 ${W} ${H}`} role="img" aria-label={label} style={{ width: '100%', height: 'auto', display: 'block' }}>
+      <defs>
+        <linearGradient id="ov-area" x1="0" y1="0" x2="0" y2="1">
+          <stop offset="0%" stopColor="var(--cyan)" stopOpacity="0.28" />
+          <stop offset="100%" stopColor="var(--cyan)" stopOpacity="0.02" />
+        </linearGradient>
+      </defs>
+      {ticks.map((t, i) => (
+        <g key={i}>
+          <line x1={left} x2={W - right} y1={y(t)} y2={y(t)} stroke="var(--rule-soft)" strokeWidth="1" />
+          <text x={left - 8} y={y(t) + 4} textAnchor="end" style={text}>{compact(t)}</text>
+        </g>
+      ))}
+      {hasNeg && <line data-zero x1={left} x2={W - right} y1={baseY} y2={baseY} stroke="var(--owed)" strokeWidth="1.25" strokeDasharray="5 5" />}
+      {area && <polygon points={area} fill="url(#ov-area)" />}
+      <polyline points={linePts} fill="none" stroke="var(--cyan)" strokeWidth="2.5" strokeLinejoin="round" strokeLinecap="round" />
+      {!flat && (
+        <circle cx={x(values.length - 1)} cy={y(values[values.length - 1])} r="4.5" fill="var(--surface)" stroke="var(--cyan)" strokeWidth="2.5">
+          <title>{format(values[values.length - 1])}</title>
+        </circle>
+      )}
+      {pickLabels(points.length).map((i) => (
+        <text key={i} x={x(i)} y={H - 8} textAnchor={i === 0 && points.length > 1 ? 'start' : i === points.length - 1 && points.length > 1 ? 'end' : 'middle'} style={text}>
+          {points[i].label}
+        </text>
+      ))}
+    </svg>
+  );
+}
+
+const TONES = { navy: 'var(--navy)', cyan: 'var(--cyan)', gold: '#e0b400' };
+
+export function Ring({ parts = [], center, label }) {
+  const S = 160;
+  const r = 60;
+  const sw = 22;
+  const c = 2 * Math.PI * r;
+  const live = parts.filter((p) => Number(p.value) > 0);
+  const total = live.reduce((s, p) => s + Number(p.value), 0);
+  let offset = 0;
+  return (
+    <svg viewBox={`0 0 ${S} ${S}`} width={S} height={S} role="img" aria-label={label} style={{ maxWidth: '100%', height: 'auto' }}>
+      <circle cx={S / 2} cy={S / 2} r={r} fill="none" stroke="var(--rule-soft)" strokeWidth={sw} />
+      {live.map((p) => {
+        const len = (Number(p.value) / total) * c;
+        const el = (
+          <circle
+            key={p.label}
+            data-part={p.label}
+            cx={S / 2}
+            cy={S / 2}
+            r={r}
+            fill="none"
+            stroke={TONES[p.tone] || p.tone || 'var(--navy)'}
+            strokeWidth={sw}
+            strokeDasharray={`${Math.max(0, len - (live.length > 1 ? 2 : 0))} ${c}`}
+            strokeDashoffset={-offset}
+            transform={`rotate(-90 ${S / 2} ${S / 2})`}
+          />
+        );
+        offset += len;
+        return el;
+      })}
+      {center != null && center !== '' && (
+        <text x={S / 2} y={S / 2 + 5} textAnchor="middle" style={{ fill: 'var(--ink)', fontSize: 15, fontWeight: 700 }}>{center}</text>
+      )}
+    </svg>
+  );
+}

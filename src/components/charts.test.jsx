@@ -1,5 +1,5 @@
 import { render, screen } from '@testing-library/react';
-import { compact, MonthBars, Sparkline } from './charts';
+import { compact, LineChart, MonthBars, Ring, Sparkline } from './charts';
 
 test('compact shortens large numbers', () => {
   expect(compact(950)).toBe('950');
@@ -50,4 +50,27 @@ test('MonthBars never draws a negative bar height', () => {
   const bars = container.querySelectorAll('rect.bar');
   expect(bars).toHaveLength(2);
   bars.forEach((b) => expect(Number(b.getAttribute('height'))).toBeGreaterThanOrEqual(0));
+});
+
+test('LineChart draws a labelled svg with a dashed zero line when a value is negative', () => {
+  const pts = [{ label: 'A', value: 0 }, { label: 'B', value: 50 }, { label: 'C', value: -20 }];
+  const { container } = render(<LineChart points={pts} format={(n) => `$${n}`} label="Profit trend" />);
+  expect(screen.getByRole('img', { name: 'Profit trend' })).toBeInTheDocument();
+  expect(container.querySelector('[data-zero]')).toBeInTheDocument();
+});
+
+test('LineChart has no zero line when nothing is negative and survives empty data', () => {
+  const { container, rerender } = render(<LineChart points={[{ label: 'A', value: 5 }, { label: 'B', value: 9 }]} label="x" />);
+  expect(container.querySelector('[data-zero]')).toBeNull();
+  rerender(<LineChart points={[]} label="x" />);
+  expect(container.textContent).not.toMatch(/NaN/);
+  expect(container.innerHTML).not.toMatch(/NaN/);
+});
+
+test('Ring draws one arc per positive part', () => {
+  const { container, rerender } = render(<Ring parts={[{ label: 'a', value: 3 }, { label: 'b', value: 1 }, { label: 'c', value: 0 }]} center="$4" label="Split" />);
+  expect(container.querySelectorAll('[data-part]')).toHaveLength(2);
+  expect(screen.getByRole('img', { name: 'Split' })).toBeInTheDocument();
+  rerender(<Ring parts={[{ label: 'a', value: 0 }]} label="Split" />);
+  expect(container.querySelectorAll('[data-part]')).toHaveLength(0);
 });
