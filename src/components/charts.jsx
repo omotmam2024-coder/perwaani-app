@@ -66,9 +66,9 @@ export function Sparkline({ values = [], label }) {
 }
 
 export function MonthBars({ data = [], format = String, label }) {
-  const W = 600;
-  const H = 220;
-  const left = 44;
+  const W = 800;
+  const H = 240;
+  const left = 52;
   const right = 8;
   const top = 12;
   const bottom = 28;
@@ -76,7 +76,7 @@ export function MonthBars({ data = [], format = String, label }) {
   const plotH = H - top - bottom;
   const values = data.map((d) => Math.max(0, d.value));
   const max = Math.max(0, ...values);
-  const text = { fill: 'var(--muted)', fontSize: 12 };
+  const text = { fill: 'var(--muted)', fontSize: 13 };
 
   if (!data.length || max === 0) {
     return (

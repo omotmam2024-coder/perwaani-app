@@ -74,7 +74,7 @@ export function Dashboard({ cargo, tickets, bookings, transfers = [], transfersM
   const series = monthlySeries(entries, active.group, now, 6, active.cur);
   const chartLabel = `${active.cap}: ${series.map(s => `${s.label} ${money(active.cur, s.value)}`).join(", ")}`;
 
-  const debtors = topDebtors(entries, 4, now);
+  const debtors = topDebtors(entries, 3, now);
 
   const payBreak = {}, itemBreak = {};
   cargo.forEach(r => { const p = r.paymentMethod || "Other"; payBreak[p] = (payBreak[p] || 0) + Number(r.amount || 0); });
@@ -110,13 +110,13 @@ export function Dashboard({ cargo, tickets, bookings, transfers = [], transfersM
         <Kpi icon="cargo" label="Cargo billed"
           chip={<ChangeChip now={totals.cargo.revenue} prev={prev?.cargo.revenue} show={showChange}/>}
           note={`${totals.cargo.count} ${totals.cargo.count === 1 ? "shipment" : "shipments"}`}
-          spark={<span className="kpi-spark"><Sparkline values={cargoSpark} label="Cargo billed, last 6 months"/></span>}>
+          spark={cargoSpark.some(v => v) && <span className="kpi-spark"><Sparkline values={cargoSpark} label="Cargo billed, last 6 months"/></span>}>
           <Figure cur="SSP" value={totals.cargo.revenue}/>
         </Kpi>
         <Kpi icon="ticket" label="Travel billed"
           chip={<ChangeChip now={totals.travel.revenue} prev={prev?.travel.revenue} show={showChange}/>}
           note={`${totals.travel.count} ${totals.travel.count === 1 ? "ticket or booking" : "tickets and bookings"}`}
-          spark={<span className="kpi-spark"><Sparkline values={travelSpark} label="Travel billed, last 6 months"/></span>}>
+          spark={travelSpark.some(v => v) && <span className="kpi-spark"><Sparkline values={travelSpark} label="Travel billed, last 6 months"/></span>}>
           <Figure cur="$" value={totals.travel.revenue}/>
         </Kpi>
         <Kpi icon="invoice" label="Owed to Perwaani" note="Across all registers">
@@ -131,14 +131,18 @@ export function Dashboard({ cargo, tickets, bookings, transfers = [], transfersM
       </div>
 
       <div className="dash-row">
-        <section className="panel panel-body">
+        <section className="panel panel-body chart-panel">
           <div className="sec-head"><h2 className="sec-title">Revenue by month</h2><span className="panel-note">Last 6 months</span></div>
           <div className="segmented sm" role="group" aria-label="Revenue chart">
             {tabs.map(t => <button key={t.id} type="button" aria-pressed={active.id === t.id} onClick={() => setTab(t.id)}>{t.label}</button>)}
           </div>
-          <div className="chart-scroll"><div className="chart-inner">
-            <MonthBars data={series} format={v => money(active.cur, v)} label={chartLabel}/>
-          </div></div>
+          {series.some(m => m.value > 0) ? (
+            <div className="chart-scroll"><div className="chart-inner">
+              <MonthBars data={series} format={v => money(active.cur, v)} label={chartLabel}/>
+            </div></div>
+          ) : (
+            <div className="chart-empty"><Icon name="report" size={28}/><span>No revenue in these months</span></div>
+          )}
         </section>
 
         <section className="panel panel-body">
@@ -172,13 +176,13 @@ export function Dashboard({ cargo, tickets, bookings, transfers = [], transfersM
             </div>
           ) : (
             <div className="table-wrap"><table>
-              <thead><tr><th>Type</th><th>Reference</th><th>Customer</th><th>Date</th><th className="r">Amount</th></tr></thead>
+              <thead><tr><th className="col-type">Type</th><th>Reference</th><th>Customer</th><th className="col-date">Date</th><th className="r">Amount</th></tr></thead>
               <tbody>{recent.map(r => (
                 <tr key={`${r.kind}-${r.key}`}>
-                  <td><span className="type-cell"><span className="type-icon" title={r.kind}><Icon name={KIND_ICON[r.kind]} size={15}/></span><span className="muted">{r.kind}</span></span></td>
-                  <td>{r.ref}</td>
+                  <td className="col-type"><span className="type-cell"><span className="type-icon" title={r.kind}><Icon name={KIND_ICON[r.kind]} size={15}/></span><span className="muted">{r.kind}</span></span></td>
+                  <td><span className="ref-cell"><span className="type-icon type-inline" title={r.kind}><Icon name={KIND_ICON[r.kind]} size={15}/></span>{r.ref}</span></td>
                   <td><div className="who">{r.name}</div><div className="who-sub">{r.sub}</div></td>
-                  <td className="date">{r.date || "—"}</td>
+                  <td className="date col-date">{r.date || "—"}</td>
                   <td className="r amt">{r.amount}<div><span className={`pill ${r.pill.cls}`} style={{ marginTop: 4 }}>{r.pill.text}</span></div></td>
                 </tr>
               ))}</tbody>

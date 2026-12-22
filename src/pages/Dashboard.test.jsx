@@ -1,6 +1,10 @@
 import { render, screen } from '@testing-library/react';
+import { vi } from 'vitest';
 import userEvent from '@testing-library/user-event';
 import { Dashboard } from './Dashboard';
+
+beforeEach(() => { vi.useFakeTimers({ toFake: ['Date'] }); vi.setSystemTime(new Date('2026-12-22T12:00:00')); });
+afterEach(() => vi.useRealTimers());
 
 const base = { cargo: [], tickets: [], bookings: [], transfers: [], onNavigate: () => {} };
 
@@ -36,4 +40,22 @@ test('choosing a period marks it pressed', async () => {
   const btn = screen.getByRole('button', { name: 'Last 3 months' });
   await userEvent.click(btn);
   expect(btn).toHaveAttribute('aria-pressed', 'true');
+});
+
+test('old records open on All time with no change chips', () => {
+  const { container } = render(<Dashboard {...owing} />);
+  expect(screen.getByRole('button', { name: 'All time' })).toHaveAttribute('aria-pressed', 'true');
+  expect(container.textContent).not.toMatch(/[▲▼]/);
+});
+
+test('missing transfers say Not set up', () => {
+  render(<Dashboard {...base} transfersMissing />);
+  expect(screen.getByText('Not set up')).toBeInTheDocument();
+});
+
+test('an owed ETB transfer gets its own line', () => {
+  const t = { id: 't1', ref: 'T-1', date: '2026-08-03', senderName: 'Lual', senderOffice: 'Juba', receiverOffice: 'Gambella', amountSent: 500, sentCurrency: 'ETB', fee: 20, payoutAmount: 500, payoutCurrency: 'ETB', amountPaid: 0, status: 'Waiting' };
+  render(<Dashboard {...base} transfers={[t]} />);
+  expect(screen.getAllByText('ETB').length).toBeGreaterThan(0);
+  expect(screen.getAllByText('520').length).toBeGreaterThan(0);
 });
