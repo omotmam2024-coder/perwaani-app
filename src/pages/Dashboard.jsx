@@ -176,12 +176,12 @@ export function Dashboard({ cargo, tickets, bookings, transfers = [], transfersM
             </div>
           ) : (
             <div className="table-wrap"><table>
-              <thead><tr><th className="col-type">Type</th><th>Reference</th><th>Customer</th><th className="col-date">Date</th><th className="r">Amount</th></tr></thead>
+              <thead><tr><th className="col-type">Type</th><th className="col-ref">Reference</th><th>Customer</th><th className="col-date">Date</th><th className="r">Amount</th></tr></thead>
               <tbody>{recent.map(r => (
                 <tr key={`${r.kind}-${r.key}`}>
                   <td className="col-type"><span className="type-cell"><span className="type-icon" title={r.kind}><Icon name={KIND_ICON[r.kind]} size={15}/></span><span className="muted">{r.kind}</span></span></td>
-                  <td><span className="ref-cell"><span className="type-icon type-inline" title={r.kind}><Icon name={KIND_ICON[r.kind]} size={15}/></span>{r.ref}</span></td>
-                  <td><div className="who">{r.name}</div><div className="who-sub">{r.sub}</div></td>
+                  <td className="col-ref">{r.ref}</td>
+                  <td><span className="ref-cell"><span className="type-icon type-inline" title={r.kind}><Icon name={KIND_ICON[r.kind]} size={15}/></span><span className="who-wrap"><div className="who">{r.name}</div><div className="who-sub">{r.sub}</div></span></span></td>
                   <td className="date col-date">{r.date || "—"}</td>
                   <td className="r amt">{r.amount}<div><span className={`pill ${r.pill.cls}`} style={{ marginTop: 4 }}>{r.pill.text}</span></div></td>
                 </tr>
