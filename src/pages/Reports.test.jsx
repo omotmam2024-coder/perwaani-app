@@ -136,3 +136,16 @@ test('a typed future date falls back to today', () => {
   fireEvent.change(screen.getByLabelText('Report date'), { target: { value: '2027-03-01' } });
   expect(screen.getByLabelText('Report date')).toHaveValue('2026-12-22');
 });
+
+test('preview height follows the content and can shrink back to A4', () => {
+  render(<Reports {...base} />);
+  const frame = screen.getByTitle('Report preview');
+  const load = h => {
+    Object.defineProperty(frame, 'contentDocument', { configurable: true, value: { body: { scrollHeight: h } } });
+    fireEvent.load(frame);
+  };
+  load(3000);
+  expect(frame.style.height).toBe('3000px');
+  load(400);
+  expect(frame.style.height).toBe('1123px');
+});

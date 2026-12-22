@@ -76,7 +76,7 @@ export function Reports({ cargo, tickets, bookings, transfers = [], transfersMis
     return () => ro.disconnect();
   }, [showSheet]);
   const onLoad = e => {
-    const h = e.target.contentDocument?.documentElement?.scrollHeight || 0;
+    const h = e.target.contentDocument?.body?.scrollHeight || 0;
     setFrameH(Math.max(h, A4_H));
   };
 
