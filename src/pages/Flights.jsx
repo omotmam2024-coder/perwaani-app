@@ -87,7 +87,7 @@ export function Flights({ flights, cargo, tickets, bookings, setFlights, setCarg
   if (loadError) return (
     <div>
       <PageHead title="Flights" meta="Plane hire, load and profit" />
-      <div className="panel"><div className="empty"><Icon name="alert" size={44} /><h3>Couldn't load flights</h3><p>Couldn't load flights: {loadError}</p></div></div>
+      <div className="panel"><div className="empty"><Icon name="alert" size={44} /><h3>Couldn't load flights</h3><p>{loadError}</p></div></div>
     </div>
   );
 
@@ -176,14 +176,14 @@ export function Flights({ flights, cargo, tickets, bookings, setFlights, setCarg
       {sorted.length === 0 ? (
         <div className="panel"><div className="empty"><Icon name="plane" size={44} /><h3>No flights yet</h3><p>Record each plane you hire, pick its load, and see the profit.</p></div></div>
       ) : (
-        <div className="panel"><div className="table-wrap register"><table>
-          <thead><tr><th>Date</th><th>Plane / operator</th><th className="fl-load">Load</th><th className="r fl-inc">Income $</th><th className="r fl-cost">Costs $</th><th className="r">Profit $</th><th className="r"><span className="sr-only">Actions</span></th></tr></thead>
+        <div className="panel"><div className="table-wrap register fl-wrap"><table>
+          <thead><tr><th className="fl-date">Date</th><th>Plane / operator</th><th className="fl-load">Load</th><th className="r fl-inc">Income $</th><th className="r fl-cost">Costs $</th><th className="r">Profit $</th><th className="r"><span className="sr-only">Actions</span></th></tr></thead>
           <tbody>{sorted.map(f => {
             const l = flightLoad(f, data), p = flightProfit(f, l);
             return (
               <tr key={f.id}>
                 <td className="fl-date">{niceDate(f.flightDate)}</td>
-                <td><div className="who">{f.operator || "—"}</div><div className="who-sub">{f.route}</div><div className="who-sub fl-load-sub">{loadText(p)}</div></td>
+                <td><div className="who">{f.operator || "—"}</div><div className="who-sub">{f.route}</div><div className="who-sub fl-load-sub">{niceDate(f.flightDate)} · {loadText(p)}</div></td>
                 <td className="fl-load">{loadText(p)}</td>
                 <td className="r amt fl-inc">{p.incomeUsd == null ? "—" : usd(p.incomeUsd)}</td>
                 <td className="r amt fl-cost">{usd(p.costsUsd)}</td>

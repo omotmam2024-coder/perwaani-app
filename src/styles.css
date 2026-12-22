@@ -710,6 +710,10 @@ button.gsearch-end:hover { color: var(--ink); background: var(--surface-2); }
 .fl-date { white-space: nowrap; }
 .fl-load-sub { display: none; }
 @media (max-width: 599px) {
-  .fl-load, .fl-inc, .fl-cost { display: none; }
+  .fl-date, .fl-load, .fl-inc, .fl-cost { display: none; }
+  .fl-wrap th, .fl-wrap td { padding-left: 8px; padding-right: 8px; }
+  .fl-wrap td.amt { white-space: nowrap; text-align: right; }
+  .fl-wrap .row-actions { gap: 0; }
+  .fl-wrap .icon-btn { width: 30px; height: 30px; }
   .fl-load-sub { display: block; }
 }

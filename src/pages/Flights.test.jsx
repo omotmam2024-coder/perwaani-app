@@ -27,7 +27,7 @@ let latest = {};
 function Harness({ flights = [], cargo = [], tickets = [], bookings = [], can = editor, missing = false, toast = () => {} }) {
   const [f, setF] = useState(flights), [c, setC] = useState(cargo), [t, setT] = useState(tickets), [b, setB] = useState(bookings);
   latest = { c, t, b, f };
-  return <Flights flights={f} cargo={c} tickets={t} bookings={b} setFlights={setF} setCargo={setC} setTickets={setT} setBookings={setB} toast={toast} can={can} missing={missing} userName="Ann" />;
+  return <Flights flights={f} cargo={c} tickets={t} bookings={b} setFlights={setF} setCargo={setC} setTickets={setT} setBookings={setB} toast={toast} can={can} missing={missing} />;
 }
 
 const flight = (o = {}) => ({ id: 'F1', flightDate: '2026-12-21', route: 'Juba → Pochalla', operator: 'Air One', hireUsd: 100, otherCostsUsd: 0, otherCostsNote: '', rateSspPerUsd: 1000, ...o });
@@ -128,14 +128,14 @@ test('singular wording and load error', () => {
   expect(screen.getByText(/1 ticket · 2 bookings/)).toBeInTheDocument();
   unmount();
   render(<Flights flights={[]} cargo={[]} tickets={[]} bookings={[]} can={editor} toast={() => {}} loadError="network down" />);
-  expect(screen.getByText(/Couldn't load flights: network down/)).toBeInTheDocument();
+  expect(screen.getByText('network down')).toBeInTheDocument();
   expect(screen.queryByText('No flights yet')).toBeNull();
 });
 
 test('table shows nice dates and singular passenger', () => {
   render(<Harness flights={[flight()]} tickets={[tk('t1', 'F1')]} />);
   expect(screen.getByText('21 Dec 2026')).toBeInTheDocument();
-  expect(screen.getAllByText('0 cargo · 1 passenger').length).toBeGreaterThan(0);
+  expect(screen.getAllByText(/0 cargo · 1 passenger/).length).toBeGreaterThan(0);
 });
 
 test('a failed load save keeps the form open and does not insert twice', async () => {
