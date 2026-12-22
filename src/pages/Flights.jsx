@@ -3,6 +3,7 @@ import { ConfirmModal, Drawer, Field, Icon, PageHead, SaveButton, ctl } from "..
 import { fmt, uid } from "../lib/format";
 import { flightFromDB, flightLoad, flightProfit, flightToDB, loadCandidates, unflown } from "../lib/flights";
 import { sb } from "../lib/supabase";
+import { printFlightSheet } from "../print/flightSheet";
 
 const KINDS = [
   { key: "cargo", label: "Cargo", dateKey: "receivingDate", amountKey: "amount", cur: "SSP" },
@@ -64,7 +65,7 @@ function LoadGroup({ kind, items, selected, onToggle, onToggleAll }) {
   );
 }
 
-export function Flights({ flights, cargo, tickets, bookings, setFlights, setCargo, setTickets, setBookings, toast, can, missing, loadError }) {
+export function Flights({ flights, cargo, tickets, bookings, setFlights, setCargo, setTickets, setBookings, toast, can, missing, loadError, userName }) {
   const data = { cargo, tickets, bookings };
   const setters = { cargo: setCargo, tickets: setTickets, bookings: setBookings };
   const emptyDraft = () => ({ id: null, flightDate: localToday(), route: "Juba → Pochalla", operator: "", hireUsd: "", otherCostsUsd: "", otherCostsNote: "", rateSspPerUsd: "" });
@@ -189,6 +190,7 @@ export function Flights({ flights, cargo, tickets, bookings, setFlights, setCarg
                 <td className="r amt fl-cost">{usd(p.costsUsd)}</td>
                 <td className="r amt"><ProfitPill profit={p} /></td>
                 <td><div className="row-actions">
+                  <button type="button" className="icon-btn" onClick={() => printFlightSheet(f, data, userName)} aria-label="Print flight sheet" title="Print sheet"><Icon name="print" size={16} /></button>
                   {canEdit && <button type="button" className="icon-btn" onClick={() => openEdit(f)} aria-label={`Edit ${f.operator || "flight"} ${f.flightDate || ""}`} title="Edit"><Icon name="edit" size={16} /></button>}
                   {canEdit && <button type="button" className="icon-btn danger" onClick={() => setConfirmDelete(f.id)} aria-label={`Delete ${f.operator || "flight"} ${f.flightDate || ""}`} title="Delete"><Icon name="trash" size={16} /></button>}
                 </div></td>

@@ -6,7 +6,9 @@ import { vi } from 'vitest';
 vi.mock('../lib/supabase', () => ({
   sb: { insert: vi.fn(), update: vi.fn(), remove: vi.fn(), rpc: vi.fn() },
 }));
+vi.mock('../print/print', async importOriginal => ({ ...(await importOriginal()), printInNewWindow: vi.fn() }));
 import { sb } from '../lib/supabase';
+import { printInNewWindow } from '../print/print';
 import { Flights } from './Flights';
 
 beforeEach(() => {
@@ -27,7 +29,7 @@ let latest = {};
 function Harness({ flights = [], cargo = [], tickets = [], bookings = [], can = editor, missing = false, toast = () => {} }) {
   const [f, setF] = useState(flights), [c, setC] = useState(cargo), [t, setT] = useState(tickets), [b, setB] = useState(bookings);
   latest = { c, t, b, f };
-  return <Flights flights={f} cargo={c} tickets={t} bookings={b} setFlights={setF} setCargo={setC} setTickets={setT} setBookings={setB} toast={toast} can={can} missing={missing} />;
+  return <Flights flights={f} cargo={c} tickets={t} bookings={b} setFlights={setF} setCargo={setC} setTickets={setT} setBookings={setB} toast={toast} can={can} missing={missing} userName="Amira" />;
 }
 
 const flight = (o = {}) => ({ id: 'F1', flightDate: '2026-12-21', route: 'Juba → Pochalla', operator: 'Air One', hireUsd: 100, otherCostsUsd: 0, otherCostsNote: '', rateSspPerUsd: 1000, ...o });
@@ -174,4 +176,13 @@ test('deleting a flight returns its items to waiting', async () => {
   await user.click(within(screen.getByRole('alertdialog')).getByRole('button', { name: /Delete/ }));
   await waitFor(() => expect(sb.remove).toHaveBeenCalledWith('flights', 'F1'));
   await waitFor(() => expect(screen.getByText(/Waiting to fly: 2 cargo/)).toBeInTheDocument());
+});
+
+test('everyone, even a viewer, can print the flight sheet', async () => {
+  printInNewWindow.mockReset();
+  render(<Harness flights={[flight()]} can={viewer} cargo={[cg('c1', 1000, 'F1')]} />);
+  await userEvent.click(screen.getByRole('button', { name: 'Print flight sheet' }));
+  expect(printInNewWindow).toHaveBeenCalledTimes(1);
+  expect(printInNewWindow.mock.calls[0][0]).toContain('Flight sheet');
+  expect(printInNewWindow.mock.calls[0][0]).toContain('Printed by Amira');
 });

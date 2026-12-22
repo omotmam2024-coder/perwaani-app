@@ -37,7 +37,8 @@ describe("reportPeriod", () => {
     expect(p.buckets).toEqual([]);
   });
   it("exports the lists", () => {
-    expect(REPORT_TYPES).toHaveLength(4);
+    expect(REPORT_TYPES).toHaveLength(5);
+    expect(REPORT_TYPES.map(t => t.label)).toContain("Flights");
     expect(REPORT_PERIODS.map(p => p.id)).toEqual(["daily", "weekly", "monthly"]);
   });
 });
@@ -268,5 +269,54 @@ describe("final review fixes", () => {
     expect(buildReport("cargo", "daily", "2026-12-22", data, TODAY).notes).toEqual(["2 records without a date are not included."]);
     expect(buildReport("cargo", "daily", "2026-12-22", { ...empty, cargo: [data.cargo[2]] }, TODAY).notes).toEqual([]);
     expect(buildReport("cargo", "daily", "2026-12-22", { ...data, cargo: [data.cargo[0]] }, TODAY).notes).toEqual(["1 record without a date is not included."]);
+  });
+});
+
+describe("flights report", () => {
+  const fl = (o) => ({ id: o.id, flightDate: o.date || "2026-12-22", route: "Juba → Pochalla", operator: o.op || "Air One", hireUsd: o.hire ?? 100, otherCostsUsd: 0, otherCostsNote: "", rateSspPerUsd: o.rate === undefined ? 1000 : o.rate });
+  const cg = (id, flightId, amount) => ({ id, flightId, receivingDate: "2026-12-20", description: "Box", senderName: "A", receiverName: "B", amount, amountPaid: "" });
+  const data = {
+    ...empty,
+    flights: [fl({ id: "F1" }), fl({ id: "F2", op: "Air Two", rate: null })],
+    cargo: [cg("c1", "F1", 300000), cg("c2", "F2", 500000)],
+  };
+  it("daily: totals only count rated flights, unrated rows say Rate needed, note present", () => {
+    const r = buildReport("flights", "daily", "2026-12-22", data, TODAY);
+    expect(r.title).toBe("Flights report — Daily");
+    const rec = sec(r, "records")[0];
+    expect(rec.rows).toHaveLength(2);
+    expect(rec.totals.cells.profit).toEqual({ $: 200 });
+    expect(rec.totals.cells.income).toEqual({ $: 300 });
+    const bad = rec.rows.find(x => x.plane.includes("Air Two"));
+    expect(bad.income).toBe("Rate needed");
+    expect(bad.profit).toBe("Rate needed");
+    expect(bad.costs).toEqual({ $: 100 });
+    expect(r.notes).toContain("1 flight without a rate is not counted in $ totals.");
+  });
+  it("weekly: breakdown row for the day and a flights list", () => {
+    const r = buildReport("flights", "weekly", "2026-12-22", data, TODAY);
+    const b = sec(r, "breakdown")[0];
+    const row = b.rows.find(x => x.period.startsWith("Tue"));
+    expect(row.count).toBe("2");
+    expect(row.profit).toEqual({ $: 200 });
+    expect(sec(r, "list")[0].title).toBe("Flights");
+    expect(sec(r, "list")[0].rows).toHaveLength(2);
+  });
+  it("monthly: compares with the previous window", () => {
+    const d = { ...data, flights: [...data.flights, fl({ id: "F0", date: "2026-11-10", hire: 100 })], cargo: [...data.cargo, cg("c0", "F0", 200000)] };
+    const r = buildReport("flights", "monthly", "2026-12-01", d, TODAY);
+    const fig = sec(r, "figures")[0];
+    const profit = fig.items.find(i => i.label === "Profit $");
+    expect(profit.value).toEqual({ $: 200 });
+    expect(profit.change).toBe(100);
+  });
+  it("monthly: change is null when a side has no rated flights", () => {
+    const r = buildReport("flights", "monthly", "2026-12-01", data, TODAY);
+    expect(sec(r, "figures")[0].items.every(i => i.change === null)).toBe(true);
+  });
+  it("flights outside the period are left out, none missing note when all rated", () => {
+    const r = buildReport("flights", "daily", "2026-12-21", data, TODAY);
+    expect(sec(r, "records")[0].rows).toHaveLength(0);
+    expect(r.notes).toEqual([]);
   });
 });

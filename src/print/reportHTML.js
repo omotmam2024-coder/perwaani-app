@@ -118,3 +118,7 @@ export const REPORT_STYLES = `@page{size:A4;margin:14mm 12mm 16mm;@bottom-right{
 .rp-foot{margin-top:28px;padding-top:10px;border-top:1px solid #e8ebf2;text-align:center;font-size:9px;color:#6b7493}
 thead{display:table-header-group}tfoot{display:table-row-group}tr{break-inside:avoid}.rp-section{break-inside:auto}.rp-h2{break-after:avoid}
 @media print{body{padding:0}.rp-page{padding:0}}`;
+
+const pad2 = n => String(n).padStart(2, "0");
+// "22 Dec 2026, 21:40": the moment a sheet or report is printed
+export const printedAtOf = d => `${d.getDate()} ${MON[d.getMonth()]} ${d.getFullYear()}, ${pad2(d.getHours())}:${pad2(d.getMinutes())}`;

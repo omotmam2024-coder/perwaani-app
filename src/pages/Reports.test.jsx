@@ -179,3 +179,13 @@ test('the printed time is the click time', async () => {
   await userEvent.click(screen.getByRole('button', { name: /Print/ }));
   expect(printInNewWindow.mock.calls[0][0]).toContain('22 Dec 2026, 15:45');
 });
+
+test('Flights tab shows the flights report, or a blocked message when missing', async () => {
+  const { rerender } = render(<Reports {...base} flights={[]} />);
+  await userEvent.click(screen.getByRole('button', { name: 'Flights' }));
+  expect(srcdoc()).toContain('Flights report — Daily');
+  rerender(<Reports {...base} flights={[]} flightsMissing />);
+  expect(screen.getByText("Flights aren't set up yet.")).toBeInTheDocument();
+  rerender(<Reports {...base} flights={[]} flightsError="boom" />);
+  expect(screen.getByText(/boom/)).toBeInTheDocument();
+});

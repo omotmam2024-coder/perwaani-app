@@ -2,7 +2,8 @@
 // Dates are ISO "YYYY-MM-DD" strings compared as strings, end exclusive. Local
 // dates use getFullYear/getMonth/getDate so time zones can't shift them.
 // Money is always a {[currency]: number} map: different currencies never add up.
-import { calcPaid, calcBal, OWED_EPS } from "./format";
+import { calcPaid, calcBal, OWED_EPS, fmt } from "./format";
+import { flightLoad, flightProfit } from "./flights";
 import { owedOf, CLOSED, statusLabel } from "./transfers";
 import { periodRange, pctChange } from "./dashboard";
 
@@ -11,6 +12,7 @@ export const REPORT_TYPES = [
   { id: "ticketing", label: "Ticketing" },
   { id: "invoices", label: "Invoices" },
   { id: "transfers", label: "Transfers" },
+  { id: "flights", label: "Flights" },
 ];
 export const REPORT_PERIODS = [
   { id: "daily", label: "Daily" },
@@ -280,7 +282,80 @@ function figuresSection(type, now, prev, p, todayISO) {
 
 const SIGN = { kind: "signatures", labels: ["Prepared by", "Checked by"] };
 
+// ── flights ──
+// $ figures need a usable rate; without one they are the string "Rate needed", never 0.
+export const RATE_NEEDED = "Rate needed";
+export const rateText = rate => (rate ? `1 $ = ${fmt(rate)} SSP` : "Not set");
+export const usdCell = n => (n == null ? RATE_NEEDED : cell("$", n));
+const FLIGHT_COLS = [L("date", "Date"), L("plane", "Plane / operator"), L("load", "Load"), R("cargoSsp", "Cargo SSP"), L("rate", "Rate"), R("income", "Income $"), R("costs", "Costs $"), R("profit", "Profit $")];
+const FLIGHT_BREAK_COLS = [L("period", "Period"), R("count", "Flights"), R("income", "Income $"), R("costs", "Costs $"), R("profit", "Profit $")];
+const plural = (n, one, many) => `${n} ${n === 1 ? one : many}`;
+
+function flightEntries(flights, data) {
+  return (flights || []).map(f => {
+    const profit = flightProfit(f, flightLoad(f, data));
+    return { f, profit, date: validDate(f.flightDate) };
+  }).sort((a, b) => (a.date || "").localeCompare(b.date || "") || String(a.f.id).localeCompare(String(b.f.id)));
+}
+function flightRow(e) {
+  const { f, profit: p } = e;
+  const pax = p.counts.tickets + p.counts.bookings;
+  return {
+    date: e.date || "", plane: [s(f.operator) || "—", s(f.route)].filter(Boolean).join(" · "),
+    load: `${p.counts.cargo} cargo · ${plural(pax, "passenger", "passengers")}`,
+    cargoSsp: cell("SSP", p.cargoSsp.billed), rate: rateText(p.rate),
+    income: usdCell(p.incomeUsd), costs: cell("$", p.costsUsd), profit: usdCell(p.profitUsd),
+  };
+}
+// Totals count flights with a rate only.
+function flightTotals(entries) {
+  const rated = entries.filter(e => e.profit.profitUsd != null);
+  const sum = k => rated.reduce((t, e) => t + e.profit[k], 0);
+  return { income: sum("incomeUsd"), costs: sum("costsUsd"), profit: sum("profitUsd"), rated: rated.length };
+}
+function flightsReport(period, anchorISO, data, todayISO) {
+  const p = reportPeriod(period, anchorISO, todayISO);
+  const all = flightEntries(data.flights, data);
+  const entries = all.filter(e => inRange(e.date, p.start, p.end));
+  const t = flightTotals(entries);
+  const totals = { label: "Total", cells: { income: cell("$", t.income), costs: cell("$", t.costs), profit: cell("$", t.profit) } };
+  const rows = entries.map(flightRow);
+  const sections = [];
+  if (period === "daily") {
+    sections.push({ kind: "records", title: "Flights", columns: FLIGHT_COLS, rows, totals });
+  } else {
+    if (period === "monthly") {
+      const prev = all.filter(e => inRange(e.date, p.prevStart, p.prevEnd));
+      const pt = flightTotals(prev);
+      const chg = k => (t.rated && pt.rated ? pctChange(t[k], pt[k]) : null);
+      sections.push({ kind: "figures", title: figuresTitle(p, todayISO), items: [
+        { label: "Income $", value: cell("$", t.income), change: chg("income") },
+        { label: "Costs $", value: cell("$", t.costs), change: chg("costs") },
+        { label: "Profit $", value: cell("$", t.profit), change: chg("profit") },
+      ] });
+    }
+    const brow = (label, list) => {
+      const x = flightTotals(list);
+      return { period: label, count: String(list.length), income: cell("$", x.income), costs: cell("$", x.costs), profit: cell("$", x.profit) };
+    };
+    const { period: _p, count, ...cells } = brow("Total", entries);
+    sections.push({ kind: "breakdown", title: `By ${period === "weekly" ? "day" : "week"}`, columns: FLIGHT_BREAK_COLS,
+      rows: p.buckets.map(b => brow(b.label, entries.filter(e => inRange(e.date, b.start, b.end)))),
+      totals: { label: "Total", cells: { count, ...cells } } });
+    sections.push({ kind: "list", title: "Flights", columns: FLIGHT_COLS, rows });
+  }
+  sections.push(SIGN);
+  const notes = [];
+  const noRate = entries.length - t.rated;
+  if (noRate) notes.push(`${plural(noRate, "flight without a rate is", "flights without a rate are")} not counted in $ totals.`);
+  const undated = all.filter(e => !e.date).length;
+  if (undated) notes.push(`${undated} ${undated === 1 ? "record without a date is" : "records without a date are"} not included.`);
+  const periodName = REPORT_PERIODS.find(x => x.id === period)?.label || period;
+  return { type: "flights", period, title: `Flights report — ${periodName}`, periodLabel: p.label, notes, sections };
+}
+
 export function buildReport(type, period, anchorISO, data, todayISO) {
+  if (type === "flights") return flightsReport(period, anchorISO, data || {}, todayISO);
   const p = reportPeriod(period, anchorISO, todayISO);
   const all = entriesFor(type, data || {});
   const entries = within(all, p.start, p.end);

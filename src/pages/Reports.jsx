@@ -3,9 +3,8 @@ import { Icon, PageHead } from "../components/ui";
 import { sb } from "../lib/supabase";
 import { REPORT_PERIODS, REPORT_TYPES, buildReport, reportPeriod } from "../lib/reports";
 import { buildPrintDocument, printInNewWindow } from "../print/print";
-import { REPORT_STYLES, buildReportHTML } from "../print/reportHTML";
+import { REPORT_STYLES, buildReportHTML, printedAtOf } from "../print/reportHTML";
 
-const MON = ["Jan", "Feb", "Mar", "Apr", "May", "Jun", "Jul", "Aug", "Sep", "Oct", "Nov", "Dec"];
 const pad = n => String(n).padStart(2, "0");
 const isoOf = d => `${d.getFullYear()}-${pad(d.getMonth() + 1)}-${pad(d.getDate())}`;
 const parse = s => { const [y, m, d] = s.split("-").map(Number); return new Date(y, m - 1, d); };
@@ -15,7 +14,6 @@ const stepAnchor = (period, anchor, dir) => {
   if (period === "weekly") return isoOf(new Date(d.getFullYear(), d.getMonth(), d.getDate() + 7 * dir));
   return isoOf(new Date(d.getFullYear(), d.getMonth() + dir, 1));
 };
-const printedAtOf = d => `${d.getDate()} ${MON[d.getMonth()]} ${d.getFullYear()}, ${pad(d.getHours())}:${pad(d.getMinutes())}`;
 
 const INVOICES_MISSING = "Invoices aren't set up yet. An administrator needs to run supabase/invoices.sql.";
 const isMissingTable = msg => /invoices/i.test(msg || "") && /Could not find the table|does not exist|PGRST205|42P01/i.test(msg || "");
@@ -26,7 +24,7 @@ const A4_W = 794, A4_H = 1123;
    REPORTS
    Pick a report and period, preview it as the printed page, print it.
 ══════════════════════════════════════════════ */
-export function Reports({ cargo, tickets, bookings, transfers = [], transfersMissing, userName }) {
+export function Reports({ cargo, tickets, bookings, transfers = [], transfersMissing, flights = [], flightsMissing, flightsError, userName }) {
   const today = isoOf(new Date());
   const [type, setType] = useState("cargo");
   const [period, setPeriod] = useState("daily");
@@ -50,9 +48,11 @@ export function Reports({ cargo, tickets, bookings, transfers = [], transfersMis
   const nextDisabled = range.end > today;
   const blocked = type === "invoices" && inv.status !== "ready" ? inv
     : type === "transfers" && transfersMissing ? { status: "error", message: "Transfers aren't set up yet." }
+    : type === "flights" && flightsMissing ? { status: "error", message: "Flights aren't set up yet." }
+    : type === "flights" && flightsError ? { status: "error", message: `Couldn't load flights: ${flightsError}` }
     : null;
 
-  const report = blocked ? null : buildReport(type, period, anchor, { cargo, tickets, bookings, transfers, invoices: inv.rows }, today);
+  const report = blocked ? null : buildReport(type, period, anchor, { cargo, tickets, bookings, transfers, flights, invoices: inv.rows }, today);
   const render = printedAt => (report ? buildReportHTML(report, { printedBy: userName || "—", printedAt }) : null);
   const preview = render(printedAtOf(new Date()));
   const doc = preview ? buildPrintDocument(preview, REPORT_STYLES) : null;

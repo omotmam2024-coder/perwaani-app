@@ -212,10 +212,10 @@ export default function App() {
               {page==="cargo"     && <CargoRegister data={cargo}    setData={setCargo}    toast={showToast} can={can}/>}
               {page==="ticketing" && <Ticketing     data={tickets}  setData={setTickets}  toast={showToast} can={can}/>}
               {page==="bookings"  && <Bookings      data={bookings} setData={setBookings} toast={showToast} can={can}/>}
-              {page==="flights"   && <Flights flights={flights} cargo={cargo} tickets={tickets} bookings={bookings} setFlights={setFlights} setCargo={setCargo} setTickets={setTickets} setBookings={setBookings} toast={showToast} can={can} missing={flightsMissing} loadError={flightsError}/>}
+              {page==="flights"   && <Flights flights={flights} cargo={cargo} tickets={tickets} bookings={bookings} setFlights={setFlights} setCargo={setCargo} setTickets={setTickets} setBookings={setBookings} toast={showToast} can={can} missing={flightsMissing} loadError={flightsError} userName={session.fullName}/>}
               {page==="transfers" && <Transfers     data={transfers} setData={setTransfers} toast={showToast} can={can} missing={transfersMissing}/>}
               {page==="invoice"   && <Invoice cargo={cargo} tickets={tickets} bookings={bookings} toast={showToast} can={can}/>}
-              {page==="reports"   && <Reports cargo={cargo} tickets={tickets} bookings={bookings} transfers={transfers} transfersMissing={transfersMissing} userName={session.fullName}/>}
+              {page==="reports"   && <Reports cargo={cargo} tickets={tickets} bookings={bookings} transfers={transfers} transfersMissing={transfersMissing} flights={flights} flightsMissing={flightsMissing} flightsError={flightsError} userName={session.fullName}/>}
               {page==="users"     && isAdmin && <UserManagement session={session} toast={showToast}/>}
             </>
           )}

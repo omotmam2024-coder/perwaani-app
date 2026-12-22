@@ -1,0 +1,61 @@
+// The flight sheet: one flight's summary, load and costs on letterhead.
+import { calcBal, calcPaid } from "../lib/format";
+import { flightLoad, flightProfit } from "../lib/flights";
+import { rateText, reportPeriod, usdCell } from "../lib/reports";
+import { printInNewWindow } from "./print";
+import { REPORT_STYLES, buildReportHTML, printedAtOf } from "./reportHTML";
+
+const num = v => (v === "" || v == null || isNaN(Number(v)) ? 0 : Number(v));
+const text = v => (v == null ? "" : String(v));
+const cell = (cur, n) => ({ [cur]: n });
+const L = (key, label) => ({ key, label });
+const R = (key, label) => ({ key, label, align: "right" });
+const isoDate = d => (typeof d === "string" && /^\d{4}-\d{2}-\d{2}/.test(d) ? d.slice(0, 10) : "");
+const arrow = (a, b) => `${text(a)} → ${text(b)}`;
+const money = (cur, amount, amountPaid) => ({
+  billed: cell(cur, num(amount)), paid: cell(cur, num(calcPaid(amount, amountPaid))), owed: cell(cur, Math.max(0, num(calcBal(amount, amountPaid)))),
+});
+function totalOf(rows, cur) {
+  const sum = k => rows.reduce((t, r) => t + r[k][cur], 0);
+  return { label: "Total", cells: { billed: cell(cur, sum("billed")), paid: cell(cur, sum("paid")), owed: cell(cur, sum("owed")) } };
+}
+
+export function buildFlightReport(flight, data = {}) {
+  const load = flightLoad(flight, data), p = flightProfit(flight, load);
+  const date = isoDate(flight.flightDate);
+  const day = date ? reportPeriod("daily", date, date).label : "";
+  const periodLabel = [day, text(flight.route), text(flight.operator)].filter(Boolean).join(" · ");
+
+  const cargoRows = load.cargo.map(x => ({
+    date: isoDate(x.receivingDate), parties: arrow(x.senderName, x.receiverName), item: text(x.description), ...money("SSP", x.amount, x.amountPaid),
+  }));
+  const paxRows = [
+    ...load.tickets.map(x => ({ date: isoDate(x.date), type: "Ticket", ref: x.ticketNo != null && x.ticketNo !== "" ? `#${x.ticketNo}` : "", passenger: text(x.passengerName), route: arrow(x.from, x.to), ...money("$", x.fees, x.amountPaid) })),
+    ...load.bookings.map(x => ({ date: isoDate(x.bookingDate), type: "Booking", ref: text(x.bookingId), passenger: text(x.passengerName), route: arrow(x.from, x.to), ...money("$", x.total, x.amountPaid) })),
+  ];
+  const noteText = text(flight.otherCostsNote).trim();
+
+  return {
+    type: "flight", period: "flight", title: "Flight sheet", periodLabel, notes: [],
+    sections: [
+      { kind: "figures", title: "Summary", items: [
+        { label: "Income $", value: usdCell(p.incomeUsd), change: null },
+        { label: "Costs $", value: cell("$", p.costsUsd), change: null },
+        { label: "Profit $", value: usdCell(p.profitUsd), change: null },
+        { label: "Rate", value: p.rate ? rateText(p.rate) : "Not set", change: null },
+      ] },
+      { kind: "records", title: "Cargo", columns: [L("date", "Date"), L("parties", "Sender → Receiver"), L("item", "Item"), R("billed", "Billed SSP"), R("paid", "Paid"), R("owed", "Owed")], rows: cargoRows, totals: totalOf(cargoRows, "SSP") },
+      { kind: "records", title: "Passengers", columns: [L("date", "Date"), L("type", "Type"), L("ref", "Ref"), L("passenger", "Passenger"), L("route", "Route"), R("billed", "Billed $"), R("paid", "Paid"), R("owed", "Owed")], rows: paxRows, totals: totalOf(paxRows, "$") },
+      { kind: "figures", title: "Costs", items: [
+        { label: "Plane hire $", value: cell("$", num(flight.hireUsd)), change: null },
+        { label: `Other costs $${noteText ? ` (${noteText})` : ""}`, value: cell("$", num(flight.otherCostsUsd)), change: null },
+      ] },
+      { kind: "signatures", labels: ["Prepared by", "Checked by"] },
+    ],
+  };
+}
+
+export function printFlightSheet(flight, data, userName) {
+  const html = buildReportHTML(buildFlightReport(flight, data), { printedBy: userName || "—", printedAt: printedAtOf(new Date()) });
+  printInNewWindow(html, REPORT_STYLES);
+}
