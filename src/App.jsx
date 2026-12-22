@@ -203,7 +203,7 @@ export default function App() {
               {page==="bookings"  && <Bookings      data={bookings} setData={setBookings} toast={showToast} can={can}/>}
               {page==="transfers" && <Transfers     data={transfers} setData={setTransfers} toast={showToast} can={can} missing={transfersMissing}/>}
               {page==="invoice"   && <Invoice cargo={cargo} tickets={tickets} bookings={bookings} toast={showToast} can={can}/>}
-              {page==="reports"   && <Reports cargo={cargo} tickets={tickets} bookings={bookings} transfers={transfers} transfersMissing={transfersMissing}/>}
+              {page==="reports"   && <Reports cargo={cargo} tickets={tickets} bookings={bookings} transfers={transfers} transfersMissing={transfersMissing} userName={session.fullName}/>}
               {page==="users"     && isAdmin && <UserManagement session={session} toast={showToast}/>}
             </>
           )}

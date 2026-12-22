@@ -1,103 +1,91 @@
+import { useEffect, useState } from "react";
 import { Icon, PageHead } from "../components/ui";
-import { OWED_EPS, calcPaid, fmt, money } from "../lib/format";
-import { TRANSFER_STATUSES, statusLabel, summarizeTransfers } from "../lib/transfers";
-import { perCurrency } from "./Transfers";
+import { sb } from "../lib/supabase";
+import { REPORT_PERIODS, REPORT_TYPES, buildReport, reportPeriod } from "../lib/reports";
+import { buildPrintDocument, printInNewWindow } from "../print/print";
+import { REPORT_STYLES, buildReportHTML } from "../print/reportHTML";
+
+const MON = ["Jan", "Feb", "Mar", "Apr", "May", "Jun", "Jul", "Aug", "Sep", "Oct", "Nov", "Dec"];
+const pad = n => String(n).padStart(2, "0");
+const isoOf = d => `${d.getFullYear()}-${pad(d.getMonth() + 1)}-${pad(d.getDate())}`;
+const parse = s => { const [y, m, d] = s.split("-").map(Number); return new Date(y, m - 1, d); };
+const stepAnchor = (period, anchor, dir) => {
+  const d = parse(anchor);
+  if (period === "daily") return isoOf(new Date(d.getFullYear(), d.getMonth(), d.getDate() + dir));
+  if (period === "weekly") return isoOf(new Date(d.getFullYear(), d.getMonth(), d.getDate() + 7 * dir));
+  return isoOf(new Date(d.getFullYear(), d.getMonth() + dir, 1));
+};
+const printedAtOf = d => `${d.getDate()} ${MON[d.getMonth()]} ${d.getFullYear()}, ${pad(d.getHours())}:${pad(d.getMinutes())}`;
+
+const INVOICES_MISSING = "Invoices aren't set up yet. An administrator needs to run supabase/invoices.sql.";
+const isMissingTable = msg => /invoices/i.test(msg || "") && /does not exist|relation|PGRST205/i.test(msg || "");
 
 
 /* ══════════════════════════════════════════════
    REPORTS
-   SSP (cargo) and USD (travel) are never added together.
+   Pick a report and period, preview it as the printed page, print it.
 ══════════════════════════════════════════════ */
-export function Reports({ cargo, tickets, bookings, transfers = [], transfersMissing }) {
-  const TRANSACTION_TARGET = 50;
-  const sum = (rows, f) => rows.reduce((s, r) => s + f(r), 0);
-  const line = (rows, amt) => ({ count: rows.length, billed: sum(rows, r => Number(amt(r)||0)), paid: sum(rows, r => calcPaid(amt(r), r.amountPaid)) });
-  const c = line(cargo, r => r.amount), t = line(tickets, r => r.fees), b = line(bookings, r => r.total);
-  const travel = { count: t.count + b.count, billed: t.billed + b.billed, paid: t.paid + b.paid };
-  const txns = cargo.length + tickets.length + bookings.length;
+export function Reports({ cargo, tickets, bookings, transfers = [], transfersMissing, userName }) {
+  const today = isoOf(new Date());
+  const [type, setType] = useState("cargo");
+  const [period, setPeriod] = useState("daily");
+  const [anchor, setAnchor] = useState(today);
+  const [inv, setInv] = useState({ status: "loading", rows: [], message: "" });
 
-  const kpis = [
-    { name:"Cargo revenue", cur:"SSP", actual:c.billed, target:15000000, owner:"Operations" },
-    { name:"Ticket revenue", cur:"$", actual:t.billed, target:5000000, owner:"Ticketing" },
-    { name:"Booking revenue", cur:"$", actual:b.billed, target:3000000, owner:"Booking" },
-    { name:"Travel revenue", cur:"$", actual:travel.billed, target:20000000, owner:"Finance" },
-    { name:"Transactions", cur:"", actual:txns, target:TRANSACTION_TARGET, owner:"All departments" },
-  ];
-  const fmtK = (k, n) => k.cur ? money(k.cur, n) : fmt(n);
-  const row = (label, cur, l, strong) => {
-    const owed = l.billed - l.paid;
-    return (
-      <tr key={label} style={strong?{fontWeight:700}:undefined}>
-        <td className={strong?"":"who"}>{label}</td>
-        <td className="r amt">{l.count}</td>
-        <td className="r amt">{money(cur, l.billed)}</td>
-        <td className="r amt">{money(cur, l.paid)}</td>
-        <td className={`r amt ${owed>OWED_EPS?"owed":"settled"}`}>{money(cur, owed)}</td>
-      </tr>
+  useEffect(() => {
+    let live = true;
+    sb.select("invoices").then(
+      rows => { if (live) setInv({ status: "ready", rows: rows || [], message: "" }); },
+      err => {
+        if (!live) return;
+        const m = err?.message || String(err);
+        setInv({ status: "error", rows: [], message: isMissingTable(m) ? INVOICES_MISSING : `Couldn't load invoices: ${m}` });
+      },
     );
+    return () => { live = false; };
+  }, []);
+
+  const range = reportPeriod(period, anchor, today);
+  const nextDisabled = range.end > today;
+  const blocked = type === "invoices" && inv.status !== "ready" ? inv
+    : type === "transfers" && transfersMissing ? { status: "error", message: "Transfers aren't set up yet." }
+    : null;
+
+  const report = blocked ? null : buildReport(type, period, anchor, { cargo, tickets, bookings, transfers, invoices: inv.rows }, today);
+  const withDate = () => buildReportHTML(report, { printedBy: userName || "—", printedAt: printedAtOf(new Date()) });
+  const doc = report ? buildPrintDocument(withDate(), REPORT_STYLES) : null;
+
+  const print = () => {
+    if (report) printInNewWindow(withDate(), REPORT_STYLES);
+  };
+  const onDate = e => {
+    const v = e.target.value;
+    if (!v) return setAnchor(today);
+    setAnchor(period === "monthly" ? `${v}-01` : v);
   };
 
   return (
     <div>
-      <PageHead title="Reports" meta={`Figures as of ${new Date().toLocaleDateString("en-GB",{day:"numeric",month:"long",year:"numeric"})}`}>
-        <button type="button" className="btn btn-secondary" onClick={()=>window.print()}><Icon name="print" size={16}/>Print report</button>
+      <PageHead title="Reports" meta="Preview a report, then print it on Perwaani letterhead">
+        <button type="button" className="btn btn-primary" onClick={print} disabled={!report}><Icon name="print" size={16}/>Print</button>
       </PageHead>
-      <div className="report-grid">
-        <section className="panel">
-          <div className="panel-head"><h2 className="panel-title">Revenue by line of business</h2><span className="panel-note">Cargo is in SSP, travel in USD</span></div>
-          <div className="table-wrap" style={{marginTop:14}}><table>
-            <thead><tr><th>Line</th><th className="r">Records</th><th className="r">Billed</th><th className="r">Collected</th><th className="r">Still owed</th></tr></thead>
-            <tbody>
-              {row("Cargo", "SSP", c)}
-              {row("Tickets", "$", t)}
-              {row("Bookings", "$", b)}
-            </tbody>
-            <tfoot><tr><td>Travel total (USD)</td><td className="r">{travel.count}</td><td className="r">{money("$",travel.billed)}</td><td className="r">{money("$",travel.paid)}</td><td className="r" style={travel.billed-travel.paid>OWED_EPS?{color:"var(--owed)"}:undefined}>{money("$",travel.billed-travel.paid)}</td></tr></tfoot>
-          </table></div>
-        </section>
 
-        <section className="panel">
-          <div className="panel-head"><h2 className="panel-title">Money transfers</h2><span className="panel-note">Fees are Perwaani's income; the rest belongs to customers</span></div>
-          {transfersMissing ? <p className="muted" style={{marginTop:14}}>Transfers aren't set up yet. See the Transfers page.</p> : (
-          <div className="table-wrap" style={{marginTop:14}}><table>
-            <thead><tr><th>Status</th><th className="r">Transfers</th><th className="r">Customers sent</th><th className="r">Receivers collect</th><th className="r">Fees</th></tr></thead>
-            <tbody>{TRANSFER_STATUSES.map(st => {
-              const rows = transfers.filter(r => r.status === st);
-              return (
-                <tr key={st}>
-                  <td className="who">{statusLabel(st)}</td>
-                  <td className="r amt">{rows.length}</td>
-                  <td className="r amt">{perCurrency(rows, r=>r.sentCurrency, r=>r.amountSent)}</td>
-                  <td className="r amt">{perCurrency(rows, r=>r.payoutCurrency, r=>r.payoutAmount)}</td>
-                  <td className="r amt">{st==="Cancelled"||st==="Refunded" ? <span className="muted">not earned</span> : perCurrency(rows, r=>r.sentCurrency, r=>r.fee)}</td>
-                </tr>
-              );
-            })}</tbody>
-            <tfoot><tr><td>Senders still owe</td><td colSpan={4} className="r" style={{whiteSpace:"normal"}}>{(()=>{const o=summarizeTransfers(transfers).owed;const parts=Object.entries(o).map(([c,v])=>money(c,v));return parts.length?<span style={{color:"var(--owed)"}}>{parts.join(" and ")}</span>:"Nothing";})()}</td></tr></tfoot>
-          </table></div>)}
-        </section>
-
-        <section className="panel">
-          <div className="panel-head"><h2 className="panel-title">Targets</h2></div>
-          <div className="table-wrap" style={{marginTop:14}}><table>
-            <thead><tr><th>Measure</th><th className="r">Actual</th><th className="r">Target</th><th className="r">Gap</th><th>Achieved</th><th>Owner</th></tr></thead>
-            <tbody>{kpis.map(k=>{
-              const pct = k.target>0 ? (k.actual/k.target)*100 : 0;
-              const gap = k.actual - k.target;
-              return (
-                <tr key={k.name}>
-                  <td className="who">{k.name}</td>
-                  <td className="r amt">{fmtK(k, k.actual)}</td>
-                  <td className="r amt muted">{fmtK(k, k.target)}</td>
-                  <td className={`r amt ${gap<0?"owed":""}`} style={gap>=0?{color:"var(--paid)"}:undefined}>{gap<0?"\u2212":"+"}{fmtK(k, Math.abs(gap))}</td>
-                  <td><div className="kpi-meter"><div className="meter neutral" role="img" aria-label={`${pct.toFixed(1)}% of target`}><span style={{width:`${Math.min(100,pct)}%`,background:pct>=100?"var(--paid)":undefined}}/></div><span className="num">{pct.toFixed(1)}%</span></div></td>
-                  <td className="muted">{k.owner}</td>
-                </tr>
-              );
-            })}</tbody>
-          </table></div>
-        </section>
+      <div className="report-tools">
+        <div className="segmented" role="group" aria-label="Report type">
+          {REPORT_TYPES.map(t => <button key={t.id} type="button" aria-pressed={type === t.id} onClick={() => setType(t.id)}>{t.label}</button>)}
+        </div>
+        <div className="segmented" role="group" aria-label="Period">
+          {REPORT_PERIODS.map(p => <button key={p.id} type="button" aria-pressed={period === p.id} onClick={() => setPeriod(p.id)}>{p.label}</button>)}
+        </div>
+        <input className="input" aria-label="Report date" type={period === "monthly" ? "month" : "date"}
+          value={period === "monthly" ? anchor.slice(0, 7) : anchor} onChange={onDate}/>
+        <button type="button" className="btn btn-secondary" onClick={() => setAnchor(stepAnchor(period, anchor, -1))}>‹ Previous</button>
+        <button type="button" className="btn btn-secondary" disabled={nextDisabled} onClick={() => setAnchor(stepAnchor(period, anchor, 1))}>Next ›</button>
       </div>
+
+      {blocked
+        ? <p className="report-state" role={blocked.status === "loading" ? "status" : undefined}>{blocked.status === "loading" ? "Loading invoices…" : blocked.message}</p>
+        : <iframe className="report-frame" title="Report preview" sandbox="allow-same-origin" srcDoc={doc}/>}
     </div>
   );
 }

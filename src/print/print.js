@@ -88,21 +88,26 @@ export const printLogoUrl = () => `${window.location.origin}${import.meta.env.BA
 // content may be HTML or a promise of HTML (for a receipt that needs data
 // fetched first). The window opens straight away so pop-up blockers allow it.
 // Returns a promise that rejects if the content couldn't be prepared.
-export function printInNewWindow(content) {
+export function printInNewWindow(content, extraStyles = "") {
   const win = window.open("","_blank","width=900,height=700");
   if (!win) { alert("Allow pop-ups for this site to print."); return Promise.resolve(); }
-  if (typeof content === "string") { writeAndPrint(win, content); return Promise.resolve(); }
+  if (typeof content === "string") { writeAndPrint(win, content, extraStyles); return Promise.resolve(); }
   win.document.write(`<!DOCTYPE html><title>Perwaani</title><p style="font:15px sans-serif;padding:24px">Preparing the receipt…</p>`);
   return Promise.resolve(content).then(
-    html => writeAndPrint(win, html),
+    html => writeAndPrint(win, html, extraStyles),
     err => { win.close(); throw err; },
   );
 }
 
 
-export function writeAndPrint(win, html) {
+// The full print document. The report preview uses the same string, so it matches the paper.
+export const buildPrintDocument = (html, extraStyles = "") =>
+  `<!DOCTYPE html><html><head><meta charset="utf-8"/><title>Perwaani</title><link rel="stylesheet" href="${FONT_HREF}"><style>${PRINT_STYLES}</style>${extraStyles ? `<style>${extraStyles}</style>` : ""}</head><body>${html}</body></html>`;
+
+
+export function writeAndPrint(win, html, extraStyles = "") {
   win.document.open();
-  win.document.write(`<!DOCTYPE html><html><head><meta charset="utf-8"/><title>Perwaani</title><link rel="stylesheet" href="${FONT_HREF}"><style>${PRINT_STYLES}</style></head><body>${html}</body></html>`);
+  win.document.write(buildPrintDocument(html, extraStyles));
   win.document.close();
   win.focus();
   // Print once the logo and font have loaded (or failed), so neither is missing from the paper.

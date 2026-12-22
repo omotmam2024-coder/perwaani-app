@@ -579,10 +579,14 @@ button.gsearch-end:hover { color: var(--ink); background: var(--surface-2); }
 .foot-fig b { color: var(--ink); }
 
 /* ── Reports ──────────────────────────────────────────────── */
-.report-grid { display: grid; gap: 20px; }
-.kpi-meter { display: flex; align-items: center; gap: 10px; min-width: 140px; }
-.kpi-meter .meter { flex: 1; height: 6px; }
-.kpi-meter span.num { font-size: 13px; width: 52px; text-align: right; }
+.report-tools { display: flex; align-items: center; gap: 12px; flex-wrap: wrap; margin-bottom: 18px; }
+.report-tools .input { width: auto; }
+.report-state { max-width: 820px; padding: 40px 20px; text-align: center; color: var(--ink-2); background: var(--surface); border: 1px solid var(--rule); border-radius: 8px; }
+.report-frame { display: block; width: 100%; max-width: 820px; aspect-ratio: 210 / 297; border: 0; border-radius: 4px; background: #fff; box-shadow: 0 2px 14px rgba(22, 32, 74, 0.18); }
+@media (max-width: 599px) {
+  .report-tools > .segmented { width: 100%; }
+  .report-tools > .segmented button { flex: 1; padding: 4px 6px; font-size: 12px; }
+}
 
 /* ── Users ────────────────────────────────────────────────── */
 .role-list { list-style: none; display: grid; grid-template-columns: repeat(auto-fit, minmax(220px, 1fr)); gap: 12px 24px; padding: 16px 20px 20px; border-top: 1px solid var(--rule-soft); font-size: 13px; color: var(--ink-2); }
