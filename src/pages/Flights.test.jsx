@@ -23,8 +23,10 @@ const cg = (id, amount, flightId = null) => ({ id, receivingDate: '2026-12-20', 
 const editor = a => a === 'view' || a === 'create' || a === 'edit';
 const viewer = a => a === 'view';
 
+let latest = {};
 function Harness({ flights = [], cargo = [], tickets = [], bookings = [], can = editor, missing = false, toast = () => {} }) {
   const [f, setF] = useState(flights), [c, setC] = useState(cargo), [t, setT] = useState(tickets), [b, setB] = useState(bookings);
+  latest = { c, t, b, f };
   return <Flights flights={f} cargo={c} tickets={t} bookings={b} setFlights={setF} setCargo={setC} setTickets={setT} setBookings={setB} toast={toast} can={can} missing={missing} userName="Ann" />;
 }
 
@@ -74,6 +76,66 @@ test('saving inserts the flight then links the ticked cargo', async () => {
   expect({ ...args[1], p_cargo: [...args[1].p_cargo].sort() }).toEqual({ p_flight: id, p_cargo: ['c1', 'c2'], p_tickets: [], p_bookings: [] });
   await waitFor(() => expect(screen.getByText(/Waiting to fly: 1 cargo/)).toBeInTheDocument());
   expect(toast).toHaveBeenCalledWith('Flight saved', 'success');
+  expect(latest.c.filter(x => x.flightId === id).map(x => x.id).sort()).toEqual(['c1', 'c2']);
+  expect(latest.c.find(x => x.id === 'c3').flightId).toBeNull();
+});
+
+const tk = (id, flightId = null, date = '2026-12-20') => ({ id, ticketNo: 7, date, passengerName: 'Pax ' + id, from: 'Juba', to: 'Pochalla', fees: 50, amountPaid: '', flightId });
+const bk = (id, flightId = null) => ({ id, bookingId: 'BK1', bookingDate: '2026-12-20', passengerName: 'Book ' + id, total: 80, amountPaid: '', flightId });
+
+test('ticket and booking ticked go in their own lists', async () => {
+  const user = userEvent.setup();
+  render(<Harness tickets={[tk('t1')]} bookings={[bk('b1')]} />);
+  await user.click(screen.getByRole('button', { name: /Record flight/ }));
+  await user.click(screen.getByRole('checkbox', { name: /Pax t1/ }));
+  await user.click(screen.getByRole('checkbox', { name: /Book b1/ }));
+  await user.click(screen.getByRole('button', { name: /Save flight/ }));
+  await waitFor(() => expect(sb.rpc).toHaveBeenCalled());
+  expect(sb.rpc.mock.calls[0][1]).toMatchObject({ p_cargo: [], p_tickets: ['t1'], p_bookings: ['b1'] });
+});
+
+test('editing keeps own items dated after the flight, and unticking one unlinks only it', async () => {
+  const user = userEvent.setup();
+  const late = { ...cg('c1', 1000, 'F1'), receivingDate: '2026-12-30' };
+  render(<Harness flights={[flight(), flight({ id: 'F2' })]} cargo={[late, cg('c2', 1000, 'F1'), cg('c3', 1000, 'F2')]} />);
+  await user.click(screen.getAllByRole('button', { name: /Edit/ })[1]);
+  const first = screen.getByRole('checkbox', { name: /Sender c1/ });
+  expect(first).toBeChecked();
+  expect(screen.getByRole('checkbox', { name: /Sender c2/ })).toBeChecked();
+  await user.click(screen.getByRole('checkbox', { name: /Sender c2/ }));
+  await user.click(screen.getByRole('button', { name: /Save flight/ }));
+  await waitFor(() => expect(sb.rpc).toHaveBeenCalled());
+  expect(sb.rpc).toHaveBeenCalledWith('set_flight_load', { p_flight: 'F1', p_cargo: ['c1'], p_tickets: [], p_bookings: [] });
+  await waitFor(() => expect(latest.c.find(x => x.id === 'c2').flightId).toBeNull());
+  expect(latest.c.find(x => x.id === 'c1').flightId).toBe('F1');
+  expect(latest.c.find(x => x.id === 'c3').flightId).toBe('F2');
+});
+
+test('a failed delete keeps the items linked', async () => {
+  const user = userEvent.setup();
+  const toast = vi.fn();
+  sb.remove.mockRejectedValueOnce(new Error('boom'));
+  render(<Harness flights={[flight()]} cargo={[cg('c1', 1000, 'F1')]} toast={toast} />);
+  await user.click(screen.getByRole('button', { name: /Delete/ }));
+  await user.click(within(screen.getByRole('alertdialog')).getByRole('button', { name: /Delete/ }));
+  await waitFor(() => expect(toast).toHaveBeenCalledWith("Couldn't delete: boom", 'error'));
+  expect(latest.c[0].flightId).toBe('F1');
+  expect(latest.f).toHaveLength(1);
+});
+
+test('singular wording and load error', () => {
+  const { unmount } = render(<Harness tickets={[tk('t1')]} bookings={[bk('b1'), bk('b2')]} />);
+  expect(screen.getByText(/1 ticket · 2 bookings/)).toBeInTheDocument();
+  unmount();
+  render(<Flights flights={[]} cargo={[]} tickets={[]} bookings={[]} can={editor} toast={() => {}} loadError="network down" />);
+  expect(screen.getByText(/Couldn't load flights: network down/)).toBeInTheDocument();
+  expect(screen.queryByText('No flights yet')).toBeNull();
+});
+
+test('table shows nice dates and singular passenger', () => {
+  render(<Harness flights={[flight()]} tickets={[tk('t1', 'F1')]} />);
+  expect(screen.getByText('21 Dec 2026')).toBeInTheDocument();
+  expect(screen.getAllByText('0 cargo · 1 passenger').length).toBeGreaterThan(0);
 });
 
 test('a failed load save keeps the form open and does not insert twice', async () => {

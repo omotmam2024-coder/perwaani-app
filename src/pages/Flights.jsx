@@ -13,9 +13,15 @@ const KINDS = [
 // $ amounts: two decimals only when not whole
 export const usd = n => {
   const v = Number(n) || 0;
-  const s = Math.abs(v).toLocaleString("en-US", { minimumFractionDigits: Number.isInteger(v) ? 0 : 2, maximumFractionDigits: 2 });
-  return `${v < 0 ? "-" : ""}$${s}`;
+  const r = Math.round(v * 100) / 100;
+  if (r === 0) return "$0";
+  const s = Math.abs(r).toLocaleString("en-US", { minimumFractionDigits: Number.isInteger(r) ? 0 : 2, maximumFractionDigits: 2 });
+  return `${r < 0 ? "-" : ""}$${s}`;
 };
+const plural = (n, one, many) => `${n} ${n === 1 ? one : many}`;
+const MONTHS = ["Jan", "Feb", "Mar", "Apr", "May", "Jun", "Jul", "Aug", "Sep", "Oct", "Nov", "Dec"];
+const niceDate = d => { const m = /^(\d{4})-(\d{2})-(\d{2})/.exec(d || ""); return m ? `${Number(m[3])} ${MONTHS[Number(m[2]) - 1]} ${m[1]}` : "—"; };
+const loadText = p => { const n = p.counts.tickets + p.counts.bookings; return `${p.counts.cargo} cargo · ${plural(n, "passenger", "passengers")}`; };
 const ssp = n => `SSP ${fmt(n)}`;
 
 const localToday = () => {
@@ -58,7 +64,7 @@ function LoadGroup({ kind, items, selected, onToggle, onToggleAll }) {
   );
 }
 
-export function Flights({ flights, cargo, tickets, bookings, setFlights, setCargo, setTickets, setBookings, toast, can, missing }) {
+export function Flights({ flights, cargo, tickets, bookings, setFlights, setCargo, setTickets, setBookings, toast, can, missing, loadError }) {
   const data = { cargo, tickets, bookings };
   const setters = { cargo: setCargo, tickets: setTickets, bookings: setBookings };
   const emptyDraft = () => ({ id: null, flightDate: localToday(), route: "Juba → Pochalla", operator: "", hireUsd: "", otherCostsUsd: "", otherCostsNote: "", rateSspPerUsd: "" });
@@ -75,6 +81,13 @@ export function Flights({ flights, cargo, tickets, bookings, setFlights, setCarg
         <h3>Not set up yet</h3>
         <p>Flights aren't set up yet. An administrator needs to run supabase/flights.sql.</p>
       </div></div>
+    </div>
+  );
+
+  if (loadError) return (
+    <div>
+      <PageHead title="Flights" meta="Plane hire, load and profit" />
+      <div className="panel"><div className="empty"><Icon name="alert" size={44} /><h3>Couldn't load flights</h3><p>Couldn't load flights: {loadError}</p></div></div>
     </div>
   );
 
@@ -98,6 +111,7 @@ export function Flights({ flights, cargo, tickets, bookings, setFlights, setCarg
 
   const submit = async ev => {
     ev && ev.preventDefault();
+    if (saving) return;
     if (!/^\d{4}-\d{2}-\d{2}$/.test(draft.flightDate || "")) { setDateError("Enter the flight date"); return; }
     setSaving(true);
     let id = draft.id;
@@ -157,22 +171,22 @@ export function Flights({ flights, cargo, tickets, bookings, setFlights, setCarg
       <PageHead title="Flights" meta="Plane hire, load and profit">
         {canEdit && <button type="button" className="btn btn-primary" onClick={openNew}><Icon name="plus" size={16} />Record flight</button>}
       </PageHead>
-      <p className="fl-waiting">Waiting to fly: {waiting.cargo.length} cargo · {waiting.tickets.length} tickets · {waiting.bookings.length} bookings</p>
+      <p className="fl-waiting">Waiting to fly: {waiting.cargo.length} cargo · {plural(waiting.tickets.length, "ticket", "tickets")} · {plural(waiting.bookings.length, "booking", "bookings")}</p>
 
       {sorted.length === 0 ? (
         <div className="panel"><div className="empty"><Icon name="plane" size={44} /><h3>No flights yet</h3><p>Record each plane you hire, pick its load, and see the profit.</p></div></div>
       ) : (
         <div className="panel"><div className="table-wrap register"><table>
-          <thead><tr><th>Date</th><th>Plane / operator</th><th>Load</th><th className="r">Income $</th><th className="r">Costs $</th><th className="r">Profit $</th><th className="r"><span className="sr-only">Actions</span></th></tr></thead>
+          <thead><tr><th>Date</th><th>Plane / operator</th><th className="fl-load">Load</th><th className="r fl-inc">Income $</th><th className="r fl-cost">Costs $</th><th className="r">Profit $</th><th className="r"><span className="sr-only">Actions</span></th></tr></thead>
           <tbody>{sorted.map(f => {
             const l = flightLoad(f, data), p = flightProfit(f, l);
             return (
               <tr key={f.id}>
-                <td>{f.flightDate || "—"}</td>
-                <td><div className="who">{f.operator || "—"}</div><div className="who-sub">{f.route}</div></td>
-                <td>{p.counts.cargo} cargo · {p.counts.tickets + p.counts.bookings} passengers</td>
-                <td className="r amt">{p.incomeUsd == null ? "—" : usd(p.incomeUsd)}</td>
-                <td className="r amt">{usd(p.costsUsd)}</td>
+                <td className="fl-date">{niceDate(f.flightDate)}</td>
+                <td><div className="who">{f.operator || "—"}</div><div className="who-sub">{f.route}</div><div className="who-sub fl-load-sub">{loadText(p)}</div></td>
+                <td className="fl-load">{loadText(p)}</td>
+                <td className="r amt fl-inc">{p.incomeUsd == null ? "—" : usd(p.incomeUsd)}</td>
+                <td className="r amt fl-cost">{usd(p.costsUsd)}</td>
                 <td className="r amt"><ProfitPill profit={p} /></td>
                 <td><div className="row-actions">
                   {canEdit && <button type="button" className="icon-btn" onClick={() => openEdit(f)} aria-label={`Edit ${f.operator || "flight"} ${f.flightDate || ""}`} title="Edit"><Icon name="edit" size={16} /></button>}

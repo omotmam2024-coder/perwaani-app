@@ -63,13 +63,17 @@ describe("candidates", () => {
   };
   it("filters and sorts", () => {
     const r = loadCandidates(flight, data);
-    expect(r.cargo.map(x => x.id)).toEqual(["f", "e", "b", "d"]);
+    expect(r.cargo.map(x => x.id)).toEqual(["b", "f", "e", "d"]);
     expect(r.tickets.map(x => x.id)).toEqual(["t"]);
     expect(r.bookings).toEqual([]);
   });
   it("new flight gets only unflown", () => {
     const r = loadCandidates({ id: undefined, flightDate: "2026-12-20" }, data);
     expect(r.cargo.map(x => x.id)).toEqual(["f", "e", "d"]);
+  });
+  it("own items stay listed even when dated after the flight, first", () => {
+    const d = { cargo: [{ id: "x", flightId: "FLT-1", receivingDate: "2026-12-25" }, { id: "y", flightId: null, receivingDate: "2026-12-19" }, { id: "z", flightId: "FLT-1", receivingDate: "2026-12-10" }] };
+    expect(loadCandidates(flight, d).cargo.map(x => x.id)).toEqual(["x", "z", "y"]);
   });
   it("unflown and flightLoad", () => {
     expect(unflown(data).cargo.map(x => x.id)).toEqual(["c", "d", "e", "f"]);

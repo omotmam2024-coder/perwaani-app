@@ -54,6 +54,7 @@ export default function App() {
   const [transfersMissing,setTransfersMissing]= useState(false);
   const [flights,setFlights]= useState([]);
   const [flightsMissing,setFlightsMissing]= useState(false);
+  const [flightsError,setFlightsError]= useState("");
   const [loading,setLoading]  = useState(true);
   const [dbError,setDbError]  = useState(null);
   const [toast,setToast]      = useState(null);
@@ -120,8 +121,9 @@ export default function App() {
       if (tr.rows) { setTransfers(tr.rows); setTransfersMissing(false); }
       else if (/PGRST205|42P01|does not exist|Could not find the table/.test(tr.error.message)) setTransfersMissing(true);
       else throw tr.error;
-      if (fl.rows) { setFlights(fl.rows); setFlightsMissing(false); }
+      if (fl.rows) { setFlights(fl.rows); setFlightsMissing(false); setFlightsError(""); }
       else if (/PGRST205|42P01|does not exist|Could not find the table/.test(fl.error.message)) setFlightsMissing(true);
+      else setFlightsError(fl.error.message);
       setLoading(false);
     })
     .catch(e=>{setDbError(e.message);setLoading(false);});
@@ -210,7 +212,7 @@ export default function App() {
               {page==="cargo"     && <CargoRegister data={cargo}    setData={setCargo}    toast={showToast} can={can}/>}
               {page==="ticketing" && <Ticketing     data={tickets}  setData={setTickets}  toast={showToast} can={can}/>}
               {page==="bookings"  && <Bookings      data={bookings} setData={setBookings} toast={showToast} can={can}/>}
-              {page==="flights"   && <Flights flights={flights} cargo={cargo} tickets={tickets} bookings={bookings} setFlights={setFlights} setCargo={setCargo} setTickets={setTickets} setBookings={setBookings} toast={showToast} can={can} missing={flightsMissing} userName={session.fullName}/>}
+              {page==="flights"   && <Flights flights={flights} cargo={cargo} tickets={tickets} bookings={bookings} setFlights={setFlights} setCargo={setCargo} setTickets={setTickets} setBookings={setBookings} toast={showToast} can={can} missing={flightsMissing} loadError={flightsError}/>}
               {page==="transfers" && <Transfers     data={transfers} setData={setTransfers} toast={showToast} can={can} missing={transfersMissing}/>}
               {page==="invoice"   && <Invoice cargo={cargo} tickets={tickets} bookings={bookings} toast={showToast} can={can}/>}
               {page==="reports"   && <Reports cargo={cargo} tickets={tickets} bookings={bookings} transfers={transfers} transfersMissing={transfersMissing} userName={session.fullName}/>}

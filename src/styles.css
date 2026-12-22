@@ -707,3 +707,9 @@ button.gsearch-end:hover { color: var(--ink); background: var(--surface-2); }
 .fl-summary { display: grid; gap: 6px; padding: 12px 14px; border: 1px solid var(--border); border-radius: 8px; background: var(--surface-2); }
 .fl-summary > div:not(.who-sub) { display: flex; justify-content: space-between; align-items: center; }
 .fl-summary b.owed { color: var(--owed); }
+.fl-date { white-space: nowrap; }
+.fl-load-sub { display: none; }
+@media (max-width: 599px) {
+  .fl-load, .fl-inc, .fl-cost { display: none; }
+  .fl-load-sub { display: block; }
+}

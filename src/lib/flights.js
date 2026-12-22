@@ -46,13 +46,18 @@ const newestFirst = key => (a, b) => {
 
 export function loadCandidates(flight, data = {}) {
   const fd = validDate(flight.flightDate);
+  const own = x => flight.id != null && x.flightId === flight.id;
   const out = {};
   for (const k of KINDS) {
-    out[k] = (data[k] || []).filter(x => {
-      if (!(x.flightId == null || (flight.id != null && x.flightId === flight.id))) return false;
+    const items = data[k] || [];
+    // items already on this flight always stay listed, whatever their date
+    const mine = items.filter(own).sort(newestFirst(DATE_KEY[k]));
+    const rest = items.filter(x => {
+      if (own(x) || x.flightId != null) return false;
       const d = validDate(x[DATE_KEY[k]]);
       return !d || !fd || d <= fd;
     }).sort(newestFirst(DATE_KEY[k]));
+    out[k] = [...mine, ...rest];
   }
   return out;
 }
