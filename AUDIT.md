@@ -26,9 +26,11 @@ What was found and fixed:
 
 ## Database scripts
 
-All of these have been run on the live project. For a new database, run them in this order: `secure-writes.sql`, `ticket-booking-numbers.sql`, `transfers.sql`, `transfers-received-by.sql`, `invoices.sql`, `flights.sql`, `booking-tickets.sql`, `cargo-amount-paid.sql`, `audit-fixes.sql`, `relations.sql`. Then deploy `admin-users` (see its README). Later scripts replace functions from earlier ones. If you re-run one, re-run every script after it too.
+All of these have been run on the live project. For a new database, run them in this order: `secure-writes.sql`, `ticket-booking-numbers.sql`, `transfers.sql`, `transfers-received-by.sql`, `invoices.sql`, `flights.sql`, `booking-tickets.sql`, `cargo-amount-paid.sql`, `audit-fixes.sql`, `relations.sql`, `security-hardening.sql`. Then deploy `admin-users` (see its README). Later scripts replace functions from earlier ones. If you re-run one, re-run every script after it too.
 
 `relations.sql` ties the tables together: a record with an invoice can't be deleted, statuses are limited to the app's choices, staff are linked to their accounts, and every payer is linked to a row in `customers`.
+
+`security-hardening.sql` limits what the app may do to user accounts, records role changes and pickup code look-ups in the history, and closes new tables to visitors by default.
 
 Still worth doing: test the live site once with an account of each role.
 

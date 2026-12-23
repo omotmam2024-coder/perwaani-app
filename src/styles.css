@@ -590,6 +590,9 @@ button.gsearch-end:hover { color: var(--ink); background: var(--surface-2); }
 .login-theme { position: absolute; top: 20px; right: 20px; }
 
 /* ── Invoice builder ──────────────────────────────────────── */
+.crash { max-width: 520px; margin: 12vh auto; padding: 0 20px; text-align: center; color: var(--ink); }
+.crash h1 { font-size: 22px; font-weight: 700; }
+.crash p { margin: 10px 0 18px; color: var(--ink-2); line-height: 1.5; }
 .link-name { padding: 2px 0; font-weight: 600; color: var(--ink); text-align: left; text-decoration: underline; text-decoration-color: var(--rule); text-underline-offset: 3px; }
 .link-name:hover { text-decoration-color: currentColor; }
 .cust-facts { display: grid; grid-template-columns: repeat(3, 1fr); gap: 12px; margin: 0 0 12px; }
@@ -609,6 +612,8 @@ button.gsearch-end:hover { color: var(--ink); background: var(--surface-2); }
 .inv-issued-head h2 { font-size: 17px; font-weight: 700; }
 .hist-filter { margin-bottom: 16px; flex-wrap: wrap; }
 .hist td { vertical-align: top; }
+.hist td, .hist .who, .hist .who-sub { white-space: normal; max-width: none; overflow-wrap: anywhere; }
+.hist td:first-child { min-width: 110px; }
 .hist-list { list-style: none; margin: 0; padding: 0; font-size: 13px; line-height: 1.6; overflow-wrap: anywhere; }
 .hist-list span { color: var(--ink-2); }
 .hist-list s { color: var(--ink-2); }

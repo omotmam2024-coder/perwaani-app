@@ -1,6 +1,6 @@
 import { vi } from "vitest";
 import { saveRecord } from "./records";
-import { CHANGED_SINCE, NO_REPLY, getSession, sb } from "./supabase";
+import { CHANGED_SINCE, NO_REPLY, auth, getSession, sb } from "./supabase";
 
 const reply = (status, body) => vi.fn().mockResolvedValue(new Response(body, { status }));
 beforeEach(() => localStorage.setItem("pw_session", JSON.stringify({ token: "tok" })));
@@ -78,4 +78,12 @@ describe("saving", () => {
     db(taken, [200, [{ id: "C1", amount: 500, description: "Box" }]]);
     await expect(saveRecord("cargo", { id: "C1", amount: 700, description: "Box" })).rejects.toThrow(/first try was saved/);
   });
+});
+
+test("signing out with an expired token renews it so the server session really ends", async () => {
+  const f = vi.fn().mockResolvedValueOnce(new Response(JSON.stringify({ access_token: "new" }))).mockResolvedValueOnce(new Response(null, { status: 204 }));
+  vi.stubGlobal("fetch", f);
+  await auth.signOut({ token: "old", refreshToken: "r", expiresAt: Date.now() - 1 });
+  expect(f.mock.calls[1][0]).toContain("/logout?scope=local");
+  expect(f.mock.calls[1][1].headers.Authorization).toBe("Bearer new");
 });

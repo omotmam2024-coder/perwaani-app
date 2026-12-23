@@ -171,11 +171,16 @@ export const auth = {
     if (!res.ok) throw new Error(data.error_description || data.msg || "Couldn't sign in. Try again in a moment.");
     return data; // { access_token, user, ... }
   },
-  async signOut(token) {
-    await fetch(`${SUPABASE_URL}/auth/v1/logout`, {
-      method: "POST",
-      headers: { "apikey": SUPABASE_KEY, "Authorization": `Bearer ${token}` },
-    });
+  // Ends this device's session on the server, so its tokens stop working. An
+  // expired token can't do that, so it is renewed first.
+  async signOut({ token, refreshToken, expiresAt }) {
+    const headers = { "Content-Type": "application/json", "apikey": SUPABASE_KEY };
+    if (refreshToken && expiresAt - Date.now() < 30000) {
+      const res = await timedFetch(`${SUPABASE_URL}/auth/v1/token?grant_type=refresh_token`, { method: "POST", headers, body: JSON.stringify({ refresh_token: refreshToken }) });
+      if (!res.ok) return;   // already ended
+      token = (await res.json()).access_token;
+    }
+    await timedFetch(`${SUPABASE_URL}/auth/v1/logout?scope=local`, { method: "POST", headers: { ...headers, "Authorization": `Bearer ${token}` } });
   },
   // The user's name and role. Null when the account has no profile.
   async profile(userId, token) {

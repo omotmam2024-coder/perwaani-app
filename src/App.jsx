@@ -1,4 +1,5 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
+import { ErrorBoundary } from "./components/ErrorBoundary";
 import { GlobalSearch } from "./components/GlobalSearch";
 import { PasswordDialog } from "./components/PasswordDialog";
 import { Icon, Toast } from "./components/ui";
@@ -51,7 +52,7 @@ const REFRESH_AFTER = 60 * 1000;       // on coming back to it
 
 export default function App() {
   const [session, setSession] = useState(()=>getSession());
-  const [page,setPage]        = useState("dashboard");
+  const [wanted,setPage]        = useState("dashboard");
   const isMobile              = useIsMobile(768);
   const [theme, toggleTheme]  = useTheme();
   const [sideExpanded, setSideExpanded]     = useState(()=>window.innerWidth>1280); // tablets start with the narrow menu so tables get the room
@@ -111,8 +112,10 @@ export default function App() {
 
   const handleLogin  = (s) => { setSession(s); };
   const handleLogout = async () => {
-    if (session?.token) await auth.signOut(session.token).catch(()=>{});
+    // Signed out here at once, even with no connection
+    const last = getSession() || session;
     clearSession(); setSession(null);
+    if (last) await auth.signOut(last).catch(()=>{});
   };
 
   const handleMenuToggle = () => isMobile ? setMobileSideOpen(p => !p) : setSideExpanded(p => !p);
@@ -127,6 +130,20 @@ export default function App() {
   // Records are loaded once per signed-in user (keyed on the user, so a silent
   // token renewal doesn't reload them), then kept up to date quietly.
   const userId = session?.userId;
+
+  // Signing out in one tab signs out the others. If someone else signed in
+  // there, start afresh as them.
+  useEffect(() => {
+    const onStorage = e => {
+      if (e.key !== "pw_session" && e.key !== null) return;
+      const now = getSession();
+      if (!now) setSession(null);
+      else if (now.userId !== userId) window.location.reload();
+    };
+    window.addEventListener("storage", onStorage);
+    return () => window.removeEventListener("storage", onStorage);
+  }, [userId]);
+
   const edits = useRef(0), loadedAt = useRef(0);
   // Pages change the lists through these, so a refresh that was already on its
   // way when something was saved here can tell it's out of date.
@@ -208,6 +225,8 @@ export default function App() {
     return () => { live = false; };
   },[userId]);
 
+  // Someone who isn't an admin can't be left on an admin page
+  const page = session?.role !== "admin" && (wanted === "users" || wanted === "history") ? "dashboard" : wanted;
   useEffect(() => { document.title = session ? `${TITLES[page] || "Perwaani"} | Perwaani` : "Sign in | Perwaani"; }, [page, session]);
 
   if (!session) return <LoginScreen onLogin={handleLogin}/>;
@@ -286,6 +305,7 @@ export default function App() {
             </div>
           ) : (
             <>
+              <ErrorBoundary key={page}>
               {page==="dashboard" && <Dashboard cargo={cargo} tickets={countedTickets} bookings={countedBookings} transfers={transfers} flights={flights} transfersMissing={transfersMissing} onNavigate={navigate} userName={session.fullName}/>}
               {page==="cargo"     && <CargoRegister data={cargo}    setData={local(setCargo)}    toast={showToast} can={can}/>}
               {page==="ticketing" && <Ticketing     data={tickets}  setData={local(setTickets)} bookings={bookings} onEditBooking={editBooking} onNavigate={navigate} toast={showToast} can={can}/>}
@@ -297,6 +317,7 @@ export default function App() {
               {page==="reports"   && <Reports cargo={cargo} tickets={paidTickets} bookings={bookings} transfers={transfers} transfersMissing={transfersMissing} flights={flights} flightsMissing={flightsMissing} flightsError={flightsError} userName={session.fullName}/>}
               {page==="users"     && isAdmin && <UserManagement session={session} toast={showToast}/>}
               {page==="history"   && isAdmin && <History/>}
+              </ErrorBoundary>
             </>
           )}
         </main>

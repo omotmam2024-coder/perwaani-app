@@ -12,10 +12,10 @@ import { sb, searchTerm } from "../lib/supabase";
 ══════════════════════════════════════════════ */
 const REGISTERS = [
   { id:"", label:"All" }, { id:"cargo", label:"Cargo" }, { id:"bookings", label:"Bookings" },
-  { id:"tickets", label:"Older tickets" }, { id:"flights", label:"Flights" }, { id:"transfers", label:"Transfers" }, { id:"customers", label:"Customers" },
+  { id:"tickets", label:"Older tickets" }, { id:"flights", label:"Flights" }, { id:"transfers", label:"Transfers" }, { id:"customers", label:"Customers" }, { id:"app_users", label:"Users" },
 ];
-const KIND = { cargo:"Cargo", bookings:"Booking", tickets:"Ticket", flights:"Flight", transfers:"Transfer", customers:"Customer" };
-const TONE = { added:"paid", changed:"info", deleted:"owed" };
+const KIND = { cargo:"Cargo", bookings:"Booking", tickets:"Ticket", flights:"Flight", transfers:"Transfer", customers:"Customer", app_users:"User account" };
+const TONE = { added:"paid", changed:"info", deleted:"owed", viewed:"neutral" };
 const PAGE = 50;
 
 // Column names in words; any other column reads as its own name ("sender_name" -> "Sender name")
@@ -45,6 +45,7 @@ export function changesOf(row) {
 const when = at => new Date(at).toLocaleString("en-GB", { day:"numeric", month:"short", year:"numeric", hour:"2-digit", minute:"2-digit" });
 
 function Changes({ row }) {
+  if (row.action === "viewed") return <span className="who-sub">Looked up the pickup code</span>;
   const list = changesOf(row);
   const items = <ul className="hist-list">{list.map(c => <li key={c.k}><span>{fieldName(c.k)}</span> {c.from !== undefined && <><s>{c.from}</s> <span className="sr-only">changed to</span> </>}<b>{c.to}</b></li>)}</ul>;
   if (row.action === "changed" && list.length <= 4) return items;

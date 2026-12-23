@@ -11,6 +11,7 @@ function world() {
   ];
   const tokens: Record<string, string> = { "Bearer ADMIN": "a-1", "Bearer STAFF": "s-1" };
   const passwords: Record<string, string> = {};
+  const log: unknown[][] = [];
   let failProfileInsert = false;
   const deps: Deps = {
     async caller(h) { return tokens[h] ? { id: tokens[h] } : null; },
@@ -19,6 +20,7 @@ function world() {
       if ([...logins.values()].includes(email)) return { error: "A user with this email address has already been registered" };
       const id = `u-${logins.size + 1}`; logins.set(id, email); return { id };
     },
+    async log(by, action, about, before, after) { log.push([by, action, about.full_name, before, after]); },
     async setPassword(id, pw) { passwords[id] = pw; return {}; },
     async deleteLogin(id) { logins.delete(id); return {}; },
     async insertProfile(p) {
@@ -28,7 +30,7 @@ function world() {
     async findProfile(id) { return profiles.find(p => p.id === id) ?? null; },
     async deleteProfile(id) { profiles.splice(profiles.findIndex(p => p.id === id), 1); return {}; },
   };
-  return { deps, logins, profiles, passwords, breakInsert: () => { failProfileInsert = true; } };
+  return { deps, logins, profiles, passwords, log, breakInsert: () => { failProfileInsert = true; } };
 }
 
 const call = (deps: Deps, token: string | null, body: unknown) =>
@@ -129,4 +131,8 @@ test("an admin can reset someone else's password, and nobody else can", async ()
   assert.deepEqual(w.passwords, {});
   assert.equal((await call(w.deps, "Bearer ADMIN", body)).status, 200);
   assert.deepEqual(w.passwords, { "s-1": "new-secret" });
+  // in the history once, under the admin, without the password itself
+  assert.equal(w.log.length, 1);
+  assert.equal(w.log[0][0], "a-1");
+  assert.equal(JSON.stringify(w.log).includes("new-secret"), false);
 });

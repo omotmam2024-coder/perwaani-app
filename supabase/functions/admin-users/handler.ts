@@ -19,6 +19,8 @@ export type Deps = {
   insertProfile(p: Omit<Profile, "id">): Promise<{ profile: Profile } | { error: string }>;
   findProfile(id: number | string): Promise<Profile | null>;
   deleteProfile(id: number | string): Promise<{ error?: string }>;
+  // Adds a line to the app's history. Never includes a password.
+  log(byAuthId: string, action: "added" | "changed" | "deleted", about: Profile, before: Record<string, string> | null, after: Record<string, string> | null): Promise<void>;
 };
 
 export const CORS: Record<string, string> = {
@@ -67,6 +69,7 @@ export async function handle(req: Request, deps: Deps): Promise<Response> {
       await deps.deleteLogin(login.id);   // don't leave a login with no profile behind
       return fail(500, "The user couldn't be saved, so nothing was created: " + saved.error);
     }
+    await deps.log(me.id, "added", saved.profile, null, { full_name: fullName, email, role });
     return reply(200, { user: saved.profile });
   }
 
@@ -76,6 +79,7 @@ export async function handle(req: Request, deps: Deps): Promise<Response> {
     if (profile.auth_id === me.id) return fail(400, "You can't remove your own account.");
     const gone = await deps.deleteProfile(profile.id);
     if (gone.error) return fail(500, "The user couldn't be removed: " + gone.error);
+    await deps.log(me.id, "deleted", profile, { full_name: profile.full_name, email: profile.email, role: profile.role }, null);
     const loginGone = await deps.deleteLogin(profile.auth_id);
     if (loginGone.error) return reply(200, { removed: true, warning: "The profile was removed, but the login couldn't be deleted: " + loginGone.error });
     return reply(200, { removed: true });
@@ -90,6 +94,7 @@ export async function handle(req: Request, deps: Deps): Promise<Response> {
     if (profile.auth_id === me.id) return fail(400, "Use Change password to change your own.");
     const done = await deps.setPassword(profile.auth_id, password);
     if (done.error) return fail(500, "The password couldn't be reset: " + done.error);
+    await deps.log(me.id, "changed", profile, { password: "old password" }, { password: "reset by an admin" });
     return reply(200, { reset: true });
   }
 

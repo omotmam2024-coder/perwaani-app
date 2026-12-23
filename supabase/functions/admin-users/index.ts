@@ -51,6 +51,14 @@ const deps: Deps = {
     const { data } = await admin.from("app_users").select("*").eq("id", id).maybeSingle();
     return data ?? null;
   },
+  async log(byAuthId, action, about, before, after) {
+    const { data } = await admin.from("app_users").select("full_name").eq("auth_id", byAuthId).maybeSingle();
+    const { error } = await admin.from("change_log").insert({
+      user_id: byAuthId, user_name: data?.full_name ?? null, action, table_name: "app_users",
+      record_id: String(about.id), label: about.full_name || about.email, old_values: before, new_values: after,
+    });
+    if (error) console.error("history:", error.message);   // the change itself is already made
+  },
   async deleteProfile(id) {
     const { error } = await admin.from("app_users").delete().eq("id", id);
     return error ? { error: error.message } : {};

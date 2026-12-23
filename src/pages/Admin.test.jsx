@@ -5,6 +5,7 @@ import { beforeEach, expect, test, vi } from "vitest";
 vi.mock("../lib/supabase", async original => ({ ...(await original()), sb: { select: vi.fn(), query: vi.fn(), rpc: vi.fn(), insert: vi.fn(), update: vi.fn() } }));
 vi.mock("../print/print", async original => ({ ...(await original()), printInNewWindow: vi.fn() }));
 import { GlobalSearch } from "../components/GlobalSearch";
+import { ErrorBoundary } from "../components/ErrorBoundary";
 import { PasswordDialog } from "../components/PasswordDialog";
 import { sb } from "../lib/supabase";
 import { buildInvoiceHTML, printInNewWindow } from "../print/print";
@@ -99,4 +100,12 @@ test("a new password needs 8 characters, typed the same twice", async () => {
   expect(screen.getByRole("alert")).toHaveTextContent("don't match");
   await userEvent.type(screen.getByLabelText("New password again"), "short123"); await save();
   expect(onSave).toHaveBeenCalledWith("short123", "");
+});
+
+test("a screen that fails shows a message, not a blank page", () => {
+  const quiet = vi.spyOn(console, "error").mockImplementation(() => {});
+  const Broken = () => { throw new Error("boom"); };
+  render(<ErrorBoundary><Broken/></ErrorBoundary>);
+  expect(screen.getByRole("alert")).toHaveTextContent("Your saved records are safe");
+  quiet.mockRestore();
 });
