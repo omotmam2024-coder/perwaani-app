@@ -25,18 +25,17 @@ function greeting(now, userName) {
 
 function Card({ label, children, note, spark }) {
   return (
-    <div className="panel ov-card">
+    <div className="ov-card">
       <div className="ov-label">{label}</div>
-      <div className="ov-card-body">
-        <div className="ov-card-main">{children}</div>
-        {spark || null}
-      </div>
-      {note && <div className="ov-note">{note}</div>}
+      <div className="ov-card-main">{children}</div>
+      <div className="ov-card-foot">{note && <div className="ov-note">{note}</div>}{spark || null}</div>
     </div>
   );
 }
 
 const Figure = ({ cur, value }) => <div className="ov-card-fig"><span className="cur">{cur}</span>{fmt(value)}</div>;
+
+const usdTick = v => `${v < 0 ? "-" : ""}$${compact(Math.abs(v))}`;
 
 const pillFor = (owes, paid) => (!owes ? { cls: "paid", text: "Paid" } : paid ? { cls: "partial", text: "Part paid" } : { cls: "owed", text: "Owes" });
 
@@ -67,6 +66,8 @@ export function Dashboard({ cargo, tickets, bookings, transfers = [], flights = 
   const headClass = !noFlights && sum.count > 0 && sum.profitUsd != null ? (sum.profitUsd < 0 ? " neg" : "") : " plain";
   const diffRaw = sum.rated > 0 && prevSum.rated > 0 && sum.profitUsd != null && prevSum.profitUsd != null ? Math.round((sum.profitUsd - prevSum.profitUsd) * 100) / 100 : null;
   const diff = diffRaw === 0 ? null : diffRaw;
+  // Income and profit only count flights with a rate; costs count every flight. This is the gap between them.
+  const unratedCosts = sum.rated > 0 ? Math.round((sum.costsUsd - (sum.incomeUsd - sum.profitUsd)) * 100) / 100 : 0;
   const chartLabel = `Profit after plane hire, ${RANGES.find(r => r.id === rangeId).label}: ${series.map(p => `${p.label} ${usd(p.value)}`).join(", ")}`;
 
   const splitParts = [
@@ -90,7 +91,7 @@ export function Dashboard({ cargo, tickets, bookings, transfers = [], flights = 
     <div className="dash">
       <div className="dash-head">
         <div>
-          <h2 className="dash-greet">{greeting(now, userName)}</h2>
+          <h1 className="dash-greet">{greeting(now, userName)}</h1>
           <div className="dash-date">{dateText}</div>
         </div>
         <div className="dash-tools">
@@ -99,16 +100,16 @@ export function Dashboard({ cargo, tickets, bookings, transfers = [], flights = 
         </div>
       </div>
 
-      <div className="ov-strip">
-        <Card label="Cargo billed · this month" note={`${monthTotals.cargo.count} ${monthTotals.cargo.count === 1 ? "shipment" : "shipments"}`}
+      <div className="panel ov-strip">
+        <Card label="Cargo billed this month" note={`${monthTotals.cargo.count} ${monthTotals.cargo.count === 1 ? "shipment" : "shipments"}`}
           spark={cargoSpark.some(v => v) && <span className="ov-spark"><Sparkline values={cargoSpark} label="Cargo billed, last 6 months"/></span>}>
           <Figure cur="SSP" value={monthTotals.cargo.revenue}/>
         </Card>
-        <Card label="Travel billed · this month" note={`${monthTotals.travel.count} ${monthTotals.travel.count === 1 ? "ticket or booking" : "tickets and bookings"}`}
+        <Card label="Travel billed this month" note={`${monthTotals.travel.count} ${monthTotals.travel.count === 1 ? "ticket or booking" : "tickets and bookings"}`}
           spark={travelSpark.some(v => v) && <span className="ov-spark"><Sparkline values={travelSpark} label="Travel billed, last 6 months"/></span>}>
           <Figure cur="$" value={monthTotals.travel.revenue}/>
         </Card>
-        <Card label="Owed to you" note="All time · all registers">
+        <Card label="Owed to you" note="All time, all registers">
           {owed.length === 0 ? <div className="ov-card-fig settled">All settled</div>
             : owed.map(([c, v]) => <div key={c} className="ov-line owed"><span className="cur">{c}</span>{fmt(v)}</div>)}
         </Card>
@@ -142,9 +143,9 @@ export function Dashboard({ cargo, tickets, bookings, transfers = [], flights = 
             <div><dt>Flights</dt><dd>{sum.count}</dd></div>
             <div><dt>Rate needed</dt><dd>{sum.unrated}</dd></div>
           </dl>
-          {sum.unrated > 0 && <p className="ov-sub-note">Costs include {sum.unrated} {sum.unrated === 1 ? "flight" : "flights"} without a rate.</p>}
+          {sum.unrated > 0 && <p className="ov-sub-note">Costs include {sum.unrated} {sum.unrated === 1 ? "flight" : "flights"} without a rate.{unratedCosts > 0 && <span> Profit leaves out {sum.unrated === 1 ? "its" : "their"} {usd(unratedCosts)} until you add {sum.unrated === 1 ? "the rate" : "the rates"}.</span>}</p>}
           {sum.rated > 0 ? (
-            <div className="ov-chart"><LineChart points={series} format={usd} label={chartLabel}/></div>
+            <div className="ov-chart"><h3 className="ov-chart-title">{rangeId === "1m" ? "Running total this month" : "Profit each month"}</h3><LineChart points={series} format={usd} tick={usdTick} label={chartLabel}/></div>
           ) : (
             <div className="chart-empty"><Icon name="report" size={28}/><span>No priced flights in this period.</span></div>
           )}

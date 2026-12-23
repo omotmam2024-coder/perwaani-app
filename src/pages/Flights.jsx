@@ -45,7 +45,7 @@ function LoadGroup({ kind, items, selected, onToggle, onToggleAll }) {
           {items.map(x => (
             <label key={x.id} className="fl-item">
               <input type="checkbox" checked={selected.has(x.id)} onChange={() => onToggle(x.id)} />
-              <span className="who-sub">{x[kind.dateKey] || "—"}</span>
+              <span className="who-sub">{niceDate(x[kind.dateKey])}</span>
               <span className="fl-name">{itemName[kind.key](x)}</span>
               <span className="amt">{kind.cur === "SSP" ? ssp(x[kind.amountKey]) : usd(x[kind.amountKey])}</span>
             </label>
@@ -180,7 +180,7 @@ export function Flights({ flights, cargo, tickets, bookings, setFlights, setCarg
             return (
               <tr key={f.id}>
                 <td className="fl-date">{niceDate(f.flightDate)}</td>
-                <td><div className="who">{f.operator || "—"}</div><div className="who-sub">{f.route}</div><div className="who-sub fl-load-sub">{niceDate(f.flightDate)} · {loadText(p)}</div></td>
+                <td><div className="who">{f.operator || "—"}</div><div className="who-sub">{f.route}</div><div className="who-sub fl-load-sub">{niceDate(f.flightDate)} · {loadText(p)}</div><div className="who-sub fl-load-sub">{p.incomeUsd == null ? "" : `income ${usd(p.incomeUsd)}, `}costs {usd(p.costsUsd)}</div></td>
                 <td className="fl-load">{loadText(p)}</td>
                 <td className="r amt fl-inc">{p.incomeUsd == null ? "—" : usd(p.incomeUsd)}</td>
                 <td className="r amt fl-cost">{usd(p.costsUsd)}</td>

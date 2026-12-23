@@ -1,6 +1,6 @@
 import { useState } from "react";
 import { ConfirmModal, Drawer, ErrorSummary, Field, Icon, PageHead, PaySummary, RegisterEmpty, Route, SaveButton, TagId, ctl } from "../components/ui";
-import { OWED_EPS, fmt, money, today, uid } from "../lib/format";
+import { OWED_EPS, fmt, money, niceDate, today, uid } from "../lib/format";
 import { useDialog } from "../lib/hooks";
 import { sb } from "../lib/supabase";
 import { CURRENCIES, OFFICES, TRANSFER_COLUMNS, calcPayout, curName, isKeptRecord, makePickupCode, nextTransferRef, owedOf, statusLabel, summarizeTransfers, totalDue, transferFromDB, transferToDB } from "../lib/transfers";
@@ -208,15 +208,16 @@ export function Transfers({ data, setData, toast, can, missing }) {
           action={can("create")&&<button type="button" className="btn btn-primary" onClick={openNew}><Icon name="plus" size={16}/>Send money</button>}/>
       ):(
         <div className="panel"><div className="table-wrap register"><table>
-          <thead><tr><th>Reference</th><th>Sender and receiver</th><th>Route</th><th className="r">Sent</th><th className="r">To pay out</th><th>Status</th><th className="r"><span className="sr-only">Actions</span></th></tr></thead>
+          <thead><tr><th className="c-ph">Reference</th><th>Sender and receiver</th><th className="c-ph">Route</th><th className="r c-ph">Sent</th><th className="r">To pay out</th><th className="c-lo">Status</th><th className="r"><span className="sr-only">Actions</span></th></tr></thead>
           <tbody>{filtered.map(r=>{const owed=owedOf(r);return(
             <tr key={r.id}>
-              <td><TagId>{r.ref}</TagId><div className="who-sub" style={{marginTop:4}}>{r.date||""}</div>{r.receivedBy&&<div className="who-sub" title="Received the money">by {r.receivedBy}</div>}</td>
-              <td className="tr-people"><div className="who" title={r.senderName}>{r.senderName||"—"}</div><div className="who-sub" title={r.receiverName}>to {r.receiverName||"—"}</div></td>
-              <td><Route from={r.senderOffice} to={r.receiverOffice} icon="transfer"/></td>
-              <td className="r amt">{money(r.sentCurrency,r.amountSent)}<div className="who-sub">fee {fmt(r.fee)}</div>{owed>OWED_EPS&&<div className="who-sub" style={{color:"var(--owed)",fontWeight:600}}>owes {fmt(owed)}</div>}</td>
-              <td className="r amt" style={{fontWeight:600}}>{money(r.payoutCurrency,r.payoutAmount)}</td>
-              <td><TransferStatus status={r.status}/></td>
+              <td className="c-ph"><TagId>{r.ref}</TagId><div className="who-sub" style={{marginTop:4}}>{niceDate(r.date)}</div>{r.receivedBy&&<div className="who-sub" title="Received the money">by {r.receivedBy}</div>}</td>
+              <td className="tr-people"><div className="who" title={r.senderName}>{r.senderName||"—"}</div><div className="who-sub" title={r.receiverName}>to {r.receiverName||"—"}</div>
+                <div className="s-ph"><div className="who-sub">{r.senderOffice||"—"} to {r.receiverOffice||"—"}</div><div className="who-sub">sent {money(r.sentCurrency,r.amountSent)}</div><div className="who-sub">fee {fmt(r.fee)}</div>{owed>OWED_EPS&&<div className="who-sub owes">owes {fmt(owed)}</div>}<div className="who-sub">{niceDate(r.date)}</div>{r.receivedBy&&<div className="who-sub">by {r.receivedBy}</div>}<TagId>{r.ref}</TagId></div></td>
+              <td className="c-ph"><Route from={r.senderOffice} to={r.receiverOffice} icon="transfer"/></td>
+              <td className="r amt c-ph">{money(r.sentCurrency,r.amountSent)}<div className="who-sub">fee {fmt(r.fee)}</div>{owed>OWED_EPS&&<div className="who-sub owes">owes {fmt(owed)}</div>}</td>
+              <td className="r amt" style={{fontWeight:600}}>{money(r.payoutCurrency,r.payoutAmount)}<div className="s-lo fold-pill"><TransferStatus status={r.status}/></div></td>
+              <td className="c-lo"><TransferStatus status={r.status}/></td>
               <td><div className="row-actions">
                 {r.status==="Waiting"&&<button type="button" className="btn btn-secondary btn-sm" onClick={()=>setPayingOut(r)} disabled={!can("payout")} aria-label={`Pay out ${r.ref}`}>Pay out</button>}
                 <button type="button" className="icon-btn" onClick={()=>reprint(r)} disabled={!can("payout")} aria-label={`Print receipt for ${r.ref}`} title={can("payout")?"Print receipt":"Your role can't print receipts"}><Icon name="print" size={16}/></button>
@@ -224,7 +225,7 @@ export function Transfers({ data, setData, toast, can, missing }) {
                 <button type="button" className="icon-btn danger" onClick={()=>setConfirmDelete(r.id)} disabled={!can("delete")||isKeptRecord(r)} aria-label={`Delete ${r.ref}`} title={isKeptRecord(r)?`A ${r.status.toLowerCase()} transfer is kept as the record of the money`:"Delete"}><Icon name="trash" size={16}/></button>
               </div></td>
             </tr>);})}</tbody>
-          <tfoot><tr><td colSpan={7} style={{fontWeight:500,whiteSpace:"normal"}}>
+          <tfoot className="keep"><tr><td colSpan={7} style={{fontWeight:500,whiteSpace:"normal"}}>
             <span style={{fontWeight:700}}>Total{filtered.length!==data.length?` of ${filtered.length} shown`:""}</span>
             <span className="foot-fig">Sent <b>{perCurrency(filtered,r=>r.sentCurrency,r=>r.amountSent)}</b></span>
             <span className="foot-fig">Fees <b>{perCurrency(filtered,r=>r.sentCurrency,r=>r.fee)}</b></span>

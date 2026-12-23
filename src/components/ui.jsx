@@ -1,5 +1,5 @@
 import { useEffect } from "react";
-import { OWED_EPS, calcBal, calcPaid, money, payStateOf } from "../lib/format";
+import { OWED_EPS, calcBal, calcPaid, money, payStateOf, usd } from "../lib/format";
 import { useDialog } from "../lib/hooks";
 
 
@@ -184,6 +184,16 @@ export function RegisterEmpty({ icon, filtered, title, body, action }) {
 }
 
 
+// Phones hide the table footer (its columns are folded away), so the totals sit under the list.
+export const PhoneTotals = ({ label, billed, paid, owed, owes }) => (
+  <dl className="phone-totals">
+    <div><dt>{label}</dt><dd>{billed}</dd></div>
+    <div><dt>Paid</dt><dd>{paid}</dd></div>
+    <div><dt>Owed</dt><dd className={owes ? "owed" : undefined}>{owed}</dd></div>
+  </dl>
+);
+
+
 export function RowActions({ label, onPrint, onEdit, onDelete, can }) {
   return (
     <div className="row-actions">
@@ -198,10 +208,11 @@ export function RowActions({ label, onPrint, onEdit, onDelete, can }) {
 export function PaySummary({ cur, amount, amountPaid }) {
   if (amount === "" || amount == null || Number(amount) === 0) return <div className="pay-summary"/>;
   const bal = calcBal(amount, amountPaid);
+  const show = n => cur === "$" ? usd(n) : money(cur, n);
   return (
     <div className="pay-summary" aria-live="polite">
-      <span>Paid <b>{money(cur, calcPaid(amount, amountPaid))}</b></span>
-      <span>Balance <b className={bal > OWED_EPS ? "owed" : ""}>{money(cur, bal)}</b></span>
+      <span>Paid <b>{show(calcPaid(amount, amountPaid))}</b></span>
+      <span>Balance <b className={bal > OWED_EPS ? "owed" : ""}>{show(bal)}</b></span>
       <StatusPill status={payStateOf(amount, amountPaid)}/>
     </div>
   );

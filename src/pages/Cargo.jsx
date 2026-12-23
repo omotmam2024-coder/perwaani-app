@@ -1,6 +1,6 @@
 import { useState } from "react";
-import { ConfirmModal, Drawer, ErrorSummary, Field, Icon, PageHead, PaySummary, RegisterEmpty, RegisterTools, RowActions, SaveButton, ctl } from "../components/ui";
-import { OWED_EPS, calcBal, calcPaid, fmt, money, today, uid } from "../lib/format";
+import { ConfirmModal, Drawer, ErrorSummary, Field, Icon, PageHead, PaySummary, PhoneTotals, RegisterEmpty, RegisterTools, RowActions, SaveButton, ctl } from "../components/ui";
+import { OWED_EPS, calcBal, calcPaid, fmt, money, niceDate, today, uid } from "../lib/format";
 import { saveWithPaid, toDB } from "../lib/records";
 import { sb } from "../lib/supabase";
 import { V, blockSci, paidRule } from "../lib/validate";
@@ -90,23 +90,25 @@ export function CargoRegister({ data, setData, toast, can }) {
           action={can("create")&&<button type="button" className="btn btn-primary" onClick={openNew}><Icon name="plus" size={16}/>Receive cargo</button>}/>
       ) : (
         <div className="panel"><div className="table-wrap register"><table>
-          <thead><tr><th>Sender</th><th>Receiver</th><th>Item</th><th>Date</th><th className="r">Qty</th><th className="r">Unit price</th><th>Method</th><th className="r">Amount (SSP)</th><th className="r">Paid</th><th className="r">Balance</th><th className="r"><span className="sr-only">Actions</span></th></tr></thead>
+          <thead><tr><th>Sender</th><th className="c-ph">Receiver</th><th className="c-ph">Item</th><th className="c-ph">Date</th><th className="r c-lo">Qty</th><th className="r c-lo">Unit price</th><th className="c-lo">Method</th><th className="r c-ph">Amount (SSP)</th><th className="r c-ph">Paid</th><th className="r">Balance<span className="s-ph"> (SSP)</span></th><th className="r"><span className="sr-only">Actions</span></th></tr></thead>
           <tbody>{filtered.map(r=>{const bal=calcBal(r.amount,r.amountPaid);return(
             <tr key={r.id}>
-              <td><div className="who">{r.senderName||"—"}</div><div className="who-sub">{r.senderLocation}</div></td>
-              <td><div className="who">{r.receiverName||"—"}</div><div className="who-sub">{r.receiverLocation}</div></td>
-              <td><span className="item-chip">{r.description||"—"}</span></td>
-              <td className="date">{r.receivingDate||"—"}</td>
-              <td className="r amt">{r.qty||"—"}</td>
-              <td className="r amt">{fmt(r.unitPrice)}</td>
-              <td><span className="method">{r.paymentMethod||"—"}</span></td>
-              <td className="r amt" style={{fontWeight:600}}>{fmt(r.amount)}</td>
-              <td className="r amt">{fmt(calcPaid(r.amount,r.amountPaid))}</td>
-              <td className={`r amt ${bal>OWED_EPS?"owed":"settled"}`}>{bal>OWED_EPS?fmt(bal):"Paid"}</td>
+              <td><div className="who">{r.senderName||"—"}</div><div className="who-sub">{r.senderLocation}</div>
+                <div className="s-ph"><div className="who-sub">to {r.receiverName||"—"}{r.receiverLocation?`, ${r.receiverLocation}`:""}</div><div className="who-sub">{r.description||"—"}, {r.qty||"—"} × {fmt(r.unitPrice)}</div><div className="who-sub">{niceDate(r.receivingDate)}{r.paymentMethod?`, ${r.paymentMethod.toLowerCase()}`:""}</div></div></td>
+              <td className="c-ph"><div className="who">{r.receiverName||"—"}</div><div className="who-sub">{r.receiverLocation}</div></td>
+              <td className="c-ph"><span className="item-chip">{r.description||"—"}</span><div className="who-sub s-lo">{r.qty||"—"} × {fmt(r.unitPrice)}</div></td>
+              <td className="date c-ph">{niceDate(r.receivingDate)}</td>
+              <td className="r amt c-lo">{r.qty||"—"}</td>
+              <td className="r amt c-lo">{fmt(r.unitPrice)}</td>
+              <td className="c-lo"><span className="method">{r.paymentMethod||"—"}</span></td>
+              <td className="r amt c-ph" style={{fontWeight:600}}>{fmt(r.amount)}</td>
+              <td className="r amt c-ph">{fmt(calcPaid(r.amount,r.amountPaid))}<div className="who-sub s-lo">{r.paymentMethod}</div></td>
+              <td className={`r amt ${bal>OWED_EPS?"owed":"settled"}`}>{bal>OWED_EPS?fmt(bal):"Paid"}<div className="who-sub s-ph">{bal>OWED_EPS?"of ":""}{fmt(r.amount)}</div></td>
               <td><RowActions label={`cargo from ${r.senderName}`} onEdit={()=>openEdit(r)} onDelete={()=>setConfirmDelete(r.id)} can={can}/></td>
             </tr>);})}</tbody>
-          <tfoot><tr><td colSpan={7}>Total{filtered.length!==data.length?` of ${filtered.length} shown`:""}</td><td className="r">{fmt(total)}</td><td className="r">{fmt(totalPaid)}</td><td className={`r ${totalBal>OWED_EPS?"owed":""}`} style={totalBal>OWED_EPS?{color:"var(--owed)"}:undefined}>{fmt(totalBal)}</td><td/></tr></tfoot>
-        </table></div></div>
+          <tfoot><tr><td colSpan={4}>Total{filtered.length!==data.length?` of ${filtered.length} shown`:""}</td><td className="c-lo" colSpan={3}/><td className="r">{fmt(total)}</td><td className="r">{fmt(totalPaid)}</td><td className={`r ${totalBal>OWED_EPS?"owed":""}`} style={totalBal>OWED_EPS?{color:"var(--owed)"}:undefined}>{fmt(totalBal)}</td><td/></tr></tfoot>
+        </table></div>
+        <PhoneTotals label={filtered.length!==data.length?`Total of ${filtered.length} shown`:"Total"} billed={money("SSP",total)} paid={money("SSP",totalPaid)} owed={money("SSP",totalBal)} owes={totalBal>OWED_EPS}/></div>
       )}
 
       {showForm&&(

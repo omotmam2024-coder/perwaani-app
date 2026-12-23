@@ -112,7 +112,7 @@ export function Invoice({ cargo, tickets, bookings, toast, can }) {
             <div className="paper-actions"><button type="button" className="btn btn-primary" onClick={()=>printInNewWindow(buildInvoiceHTML(preview))}><Icon name="print" size={16}/>Print invoice</button></div>
           </div>
         ) : (
-          <div className="panel"><div className="empty"><Icon name="invoice" size={44}/><h3>No invoice yet</h3><p>Choose a record on the left and create the invoice. A preview appears here.</p></div></div>
+          <div className="panel"><div className="empty"><Icon name="invoice" size={44}/><h3>No invoice yet</h3><p>Choose a record and create the invoice. A preview appears here.</p></div></div>
         )}
       </div>
     </div>

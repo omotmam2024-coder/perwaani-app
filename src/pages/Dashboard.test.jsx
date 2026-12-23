@@ -180,3 +180,8 @@ test('shows a note when flights in the range have no rate', () => {
   render(<Dashboard {...base} flights={[fl({ rateSspPerUsd: null })]} />);
   expect(screen.getByText('Costs include 1 flight without a rate.')).toBeInTheDocument();
 });
+
+test('the rate note explains the gap between income, costs and profit', () => {
+  render(<Dashboard {...base} flights={[fl({ hireUsd: 100 }), fl({ id: 'f2', hireUsd: 700, rateSspPerUsd: null })]} />);
+  expect(document.querySelector('.ov-sub-note')).toHaveTextContent(/Costs include 1 flight without a rate\. Profit leaves out its \$[\d,.]+ until you add the rate\./);
+});

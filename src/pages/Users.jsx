@@ -14,7 +14,7 @@ export const ROLES = [
   { id:"viewer",  label:"Viewer",  desc:"Read-only access to every page." },
 ];
 
-export const ROLE_TONE = { admin:"owed", manager:"info", staff:"paid", viewer:"neutral" };
+export const ROLE_TONE = { admin:"info", manager:"info", staff:"neutral", viewer:"neutral" };
 
 export const roleLabel = r => (ROLES.find(x => x.id === r) || ROLES[3]).label;
 
@@ -136,14 +136,14 @@ export function UserManagement({ session, toast }) {
       <div className="panel">
         {loading ? <div className="loading"><span className="spinner"/></div> : (
           <div className="table-wrap"><table>
-            <thead><tr><th>Name</th><th>Email</th><th>Role</th><th className="r"><span className="sr-only">Actions</span></th></tr></thead>
+            <thead><tr><th>Name</th><th className="c-ph">Email</th><th>Role</th><th className="r"><span className="sr-only">Actions</span></th></tr></thead>
             <tbody>
               {users.map(u=>{
                 const self = u.auth_id===session.userId;
                 return (
                   <tr key={u.id}>
-                    <td className="who">{u.full_name||"—"}{self&&<span className="pill paid you">You</span>}</td>
-                    <td className="muted">{u.email}</td>
+                    <td className="who">{u.full_name||"—"}{self&&<span className="pill neutral you">You</span>}<div className="who-sub s-ph">{u.email}</div></td>
+                    <td className="muted c-ph">{u.email}</td>
                     <td>
                       {self ? <span className={`pill ${ROLE_TONE[u.role]||"neutral"}`}>{roleLabel(u.role)}</span> : (
                         <select className="select" style={{width:140,minHeight:34}} value={u.role} aria-label={`Role for ${u.full_name||u.email}`} onChange={e=>changeRole(u.id,e.target.value)}>

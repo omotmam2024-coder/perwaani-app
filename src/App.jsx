@@ -22,7 +22,7 @@ import { UserManagement, roleLabel } from "./pages/Users";
    APP SHELL
 ══════════════════════════════════════════════ */
 const NAV = [
-  { group:"Operations", items:[{ id:"dashboard", label:"Dashboard", icon:"dashboard" }] },
+  { group:"", items:[{ id:"dashboard", label:"Dashboard", icon:"dashboard" }] },
   { group:"Registers", items:[
     { id:"cargo", label:"Cargo", icon:"cargo" },
     { id:"ticketing", label:"Tickets", icon:"ticket" },
@@ -45,7 +45,7 @@ export default function App() {
   const [page,setPage]        = useState("dashboard");
   const isMobile              = useIsMobile(768);
   const [theme, toggleTheme]  = useTheme();
-  const [sideExpanded, setSideExpanded]     = useState(true);
+  const [sideExpanded, setSideExpanded]     = useState(()=>window.innerWidth>1280); // tablets start with the narrow menu so tables get the room
   const [mobileSideOpen, setMobileSideOpen] = useState(false);
   const [cargo,setCargo]      = useState([]);
   const [tickets,setTickets]  = useState([]);
@@ -149,8 +149,8 @@ export default function App() {
         </div>
         <nav className="rail-nav">
           {NAV.filter(g => !g.admin || isAdmin).map(g => (
-            <div key={g.group} style={{display:"contents"}}>
-              <div className="rail-group">{g.group}</div>
+            <div key={g.group||"home"} style={{display:"contents"}}>
+              {g.group && <div className="rail-group">{g.group}</div>}
               {g.items.map(n => (
                 <button type="button" key={n.id} className="rail-item" data-label={n.label}
                   aria-current={page===n.id ? "page" : undefined}
@@ -176,20 +176,17 @@ export default function App() {
 
       <div className="main">
         <header className="topbar">
-          <div className="topbar-title">
             <button type="button" className="icon-btn" onClick={handleMenuToggle}
               aria-label={isMobile ? "Open menu" : (sideExpanded ? "Collapse menu" : "Expand menu")}
               aria-controls="main-nav" aria-expanded={isMobile ? mobileSideOpen : sideExpanded}>
               <Icon name="menu" size={20}/>
             </button>
-            <div className="page-title">{TITLES[page] || page}</div>
-          </div>
           <div className="topbar-search"><GlobalSearch onNavigate={navigate}/></div>
           <div className="topbar-tools">
             <span className={`status-dot${dbError?" error":""}`} title={dbError?"Can't reach the database":"Connected to the database"}>
               <span>{dbError ? "Offline" : "Live"}</span>
             </span>
-            <span className="topbar-date">{new Date().toLocaleDateString("en-GB",{weekday:"short",day:"numeric",month:"short",year:"numeric"})}</span>
+            {page!=="dashboard" && <span className="topbar-date">{new Date().toLocaleDateString("en-GB",{weekday:"short",day:"numeric",month:"short",year:"numeric"})}</span>}
             <button type="button" className="theme-switch" onClick={toggleTheme} aria-label={theme==="dark"?"Switch to light mode":"Switch to dark mode"} title={theme==="dark"?"Light mode":"Dark mode"}>
               <Icon name={theme==="dark"?"sun":"moon"} size={16}/>
             </button>

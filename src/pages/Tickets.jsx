@@ -1,6 +1,6 @@
 import { useState } from "react";
-import { ConfirmModal, Drawer, ErrorSummary, Field, Icon, PageHead, PaySummary, RegisterEmpty, RegisterTools, Route, RowActions, SaveButton, StatusPill, TagId, ctl } from "../components/ui";
-import { OWED_EPS, calcBal, calcPaid, fmt, money, today, uid } from "../lib/format";
+import { ConfirmModal, Drawer, ErrorSummary, Field, Icon, PageHead, PaySummary, PhoneTotals, RegisterEmpty, RegisterTools, Route, RowActions, SaveButton, StatusPill, TagId, ctl } from "../components/ui";
+import { OWED_EPS, calcBal, calcPaid, fmt, niceDate, today, uid, usd } from "../lib/format";
 import { saveWithPaid, savedField, toDB } from "../lib/records";
 import { sb } from "../lib/supabase";
 import { V, blockSci, paidRule } from "../lib/validate";
@@ -84,7 +84,7 @@ export function Ticketing({ data, setData, toast, can }) {
   return (
     <div>
       {confirmDelete&&<ConfirmModal title="Delete this ticket?" message="The ticket will be removed from the register. This can't be undone." onConfirm={del} onCancel={()=>setConfirmDelete(null)}/>}
-      <PageHead title="Tickets" meta={<><strong>{data.length}</strong> {data.length===1?"ticket":"tickets"} issued, <strong>{money("$",allOwed)}</strong> still owed</>}>
+      <PageHead title="Tickets" meta={<><strong>{data.length}</strong> {data.length===1?"ticket":"tickets"} issued, <strong>{usd(allOwed)}</strong> still owed</>}>
         <RegisterTools search={search} setSearch={setSearch} placeholder="Search passenger, ticket, phone or city" owedOnly={owedOnly} setOwedOnly={setOwedOnly} onNew={openNew} newLabel="Issue ticket" canCreate={can("create")}/>
       </PageHead>
 
@@ -93,23 +93,25 @@ export function Ticketing({ data, setData, toast, can }) {
           action={can("create")&&<button type="button" className="btn btn-primary" onClick={openNew}><Icon name="plus" size={16}/>Issue ticket</button>}/>
       ) : (
         <div className="panel"><div className="table-wrap register"><table>
-          <thead><tr><th>Ticket</th><th>Passenger</th><th>Route</th><th>Flight</th><th>Date</th><th>Departs</th><th className="r">Fee (USD)</th><th className="r">Paid</th><th className="r">Balance</th><th>Status</th><th className="r"><span className="sr-only">Actions</span></th></tr></thead>
+          <thead><tr><th className="c-ph">Ticket</th><th>Passenger</th><th className="c-ph">Route</th><th className="c-lo">Flight</th><th className="c-ph">Date</th><th className="c-lo">Departs</th><th className="r c-ph">Fee (USD)</th><th className="r c-ph">Paid</th><th className="r">Balance<span className="s-ph"> (USD)</span></th><th className="c-ph">Status</th><th className="r"><span className="sr-only">Actions</span></th></tr></thead>
           <tbody>{filtered.map(r=>{const bal=calcBal(r.fees,r.amountPaid);return(
             <tr key={r.id}>
-              <td><TagId>#{r.ticketNo}</TagId></td>
-              <td><div className="who">{r.passengerName||"—"}</div><div className="who-sub">{r.phone}</div></td>
-              <td><Route from={r.from} to={r.to}/></td>
-              <td className="amt">{r.flightNo||"—"}</td>
-              <td className="date">{r.date||"—"}</td>
-              <td className="date">{r.departureTime||"—"}</td>
-              <td className="r amt" style={{fontWeight:600}}>{fmt(r.fees)}</td>
-              <td className="r amt">{fmt(calcPaid(r.fees,r.amountPaid))}</td>
-              <td className={`r amt ${bal>OWED_EPS?"owed":"settled"}`}>{bal>OWED_EPS?fmt(bal):"Paid"}</td>
-              <td><StatusPill status={r.paymentStatus}/></td>
+              <td className="c-ph"><TagId>#{r.ticketNo}</TagId></td>
+              <td><div className="who">{r.passengerName||"—"}</div><div className="who-sub">{r.phone}</div>
+                <div className="s-ph"><div className="who-sub">{r.from||"—"} to {r.to||"—"}{r.flightNo?`, ${r.flightNo}`:""}</div><div className="who-sub">{niceDate(r.date)}{r.departureTime?`, ${r.departureTime}`:""}</div><TagId>#{r.ticketNo}</TagId></div></td>
+              <td className="c-ph"><Route from={r.from} to={r.to}/>{r.flightNo&&<div className="who-sub s-lo">{r.flightNo}</div>}</td>
+              <td className="amt c-lo">{r.flightNo||"—"}</td>
+              <td className="date c-ph">{niceDate(r.date)}{r.departureTime&&<div className="who-sub s-lo">{r.departureTime}</div>}</td>
+              <td className="date c-lo">{r.departureTime||"—"}</td>
+              <td className="r amt c-ph" style={{fontWeight:600}}>{fmt(r.fees)}</td>
+              <td className="r amt c-ph">{fmt(calcPaid(r.fees,r.amountPaid))}</td>
+              <td className={`r amt ${bal>OWED_EPS?"owed":"settled"}`}>{bal>OWED_EPS?fmt(bal):"Paid"}<div className="who-sub s-ph">{bal>OWED_EPS?"of ":""}{fmt(r.fees)}</div></td>
+              <td className="c-ph"><StatusPill status={r.paymentStatus}/></td>
               <td><RowActions label={`ticket ${r.ticketNo}`} onPrint={()=>printInNewWindow(buildTicketHTML(r))} onEdit={()=>openEdit(r)} onDelete={()=>setConfirmDelete(r.id)} can={can}/></td>
             </tr>);})}</tbody>
-          <tfoot><tr><td colSpan={6}>Total{filtered.length!==data.length?` of ${filtered.length} shown`:""}</td><td className="r">{fmt(totalFees)}</td><td className="r">{fmt(totalPaid)}</td><td className="r" style={totalBal>OWED_EPS?{color:"var(--owed)"}:undefined}>{fmt(totalBal)}</td><td colSpan={2}/></tr></tfoot>
-        </table></div></div>
+          <tfoot><tr><td colSpan={3}>Total{filtered.length!==data.length?` of ${filtered.length} shown`:""}</td><td className="c-lo"/><td/><td className="c-lo"/><td className="r">{fmt(totalFees)}</td><td className="r">{fmt(totalPaid)}</td><td className="r" style={totalBal>OWED_EPS?{color:"var(--owed)"}:undefined}>{fmt(totalBal)}</td><td colSpan={2}/></tr></tfoot>
+        </table></div>
+        <PhoneTotals label={filtered.length!==data.length?`Total of ${filtered.length} shown`:"Total"} billed={usd(totalFees)} paid={usd(totalPaid)} owed={usd(totalBal)} owes={totalBal>OWED_EPS}/></div>
       )}
 
       {showForm&&(

@@ -1,4 +1,4 @@
-import { useId } from 'react';
+import { useId, useState } from 'react';
 
 export function compact(n) {
   const units = [
@@ -132,14 +132,28 @@ export function MonthBars({ data = [], format = String, label }) {
   );
 }
 
-const pickLabels = (n, max = 5) => {
+const pickLabels = (n, max = 6) => {
   if (n <= max) return Array.from({ length: n }, (_, i) => i);
-  const out = new Set();
-  for (let k = 0; k < max; k += 1) out.add(Math.round((k * (n - 1)) / (max - 1)));
-  return [...out];
+  // Even steps counted back from the latest point, so no month or day is skipped unevenly.
+  const step = Math.ceil((n - 1) / (max - 1));
+  const out = [];
+  for (let i = n - 1; i >= 0; i -= step) out.unshift(i);
+  return out;
 };
 
-export function LineChart({ points = [], format = String, label }) {
+// Round axis values (0, 500, 1000…) that always cover the data.
+export function niceTicks(min, max) {
+  if (min === 0 && max === 0) return [0];
+  const rough = (max - min) / 3;
+  const size = 10 ** Math.floor(Math.log10(rough));
+  const step = Math.max(1, [1, 2, 2.5, 5, 10].find((m) => m * size >= rough) * size);
+  const out = [];
+  for (let i = Math.ceil(max / step); i >= Math.floor(min / step); i -= 1) out.push(i * step);
+  return out;
+}
+
+export function LineChart({ points = [], format = String, tick = compact, label }) {
+  const [hover, setHover] = useState(null);
   const gid = `ov-area-${useId().replace(/:/g, '')}`;
   const W = 800;
   const H = 260;
@@ -150,8 +164,9 @@ export function LineChart({ points = [], format = String, label }) {
   const plotW = W - left - right;
   const plotH = H - top - bottom;
   const values = points.map((p) => Number(p.value) || 0);
-  const max = Math.max(0, ...values);
-  const min = Math.min(0, ...values);
+  const ticks = niceTicks(Math.min(0, ...values), Math.max(0, ...values));
+  const max = ticks[0];
+  const min = ticks[ticks.length - 1];
   const span = max - min || 1;
   const y = (v) => top + plotH - ((v - min) / span) * plotH;
   const x = (i) => (points.length < 2 ? left + plotW / 2 : left + (i * plotW) / (points.length - 1));
@@ -160,13 +175,19 @@ export function LineChart({ points = [], format = String, label }) {
   const linePts = flat ? `${left},${y(values[0] || 0)} ${W - right},${y(values[0] || 0)}` : coords.join(' ');
   const baseY = y(0);
   const area = flat ? null : `${left},${baseY} ${linePts} ${W - right},${baseY}`;
-  const ticks = max === 0 && min === 0 ? [0] : [max, (max + min) / 2, min];
   const hasNeg = min < 0;
   const labelIdx = pickLabels(points.length);
+  const shown = hover != null && hover < points.length ? hover : null;
+  const track = (e) => {
+    const box = e.currentTarget.getBoundingClientRect();
+    if (points.length < 2 || !box.width) return;
+    const at = (((e.clientX - box.left) / box.width) * W - left) / plotW;
+    setHover(Math.min(points.length - 1, Math.max(0, Math.round(at * (points.length - 1)))));
+  };
 
   return (
     <div className="lc">
-      <div className="lc-plot">
+      <div className="lc-plot" onPointerMove={track} onPointerDown={track} onPointerLeave={() => setHover(null)}>
         <svg viewBox={`0 0 ${W} ${H}`} role="img" aria-label={label} style={{ width: '100%', height: 'auto', display: 'block', overflow: 'visible' }}>
           <defs>
             <linearGradient id={gid} x1="0" y1="0" x2="0" y2="1">
@@ -185,13 +206,24 @@ export function LineChart({ points = [], format = String, label }) {
               <title>{format(values[values.length - 1])}</title>
             </circle>
           )}
+          {shown !== null && (
+            <g>
+              <line x1={x(shown)} x2={x(shown)} y1={top} y2={top + plotH} stroke="var(--muted)" strokeWidth="1" />
+              <circle cx={x(shown)} cy={y(values[shown])} r="5" fill="var(--cyan)" stroke="var(--surface)" strokeWidth="2" />
+            </g>
+          )}
         </svg>
+        {shown !== null && (
+          <div className={`lc-tip${x(shown) > W / 2 ? ' left' : ''}`} aria-hidden="true" style={{ left: `${(x(shown) / W) * 100}%`, top: `${(y(values[shown]) / H) * 100}%` }}>
+            <span>{points[shown].label}</span><b>{format(values[shown])}</b>
+          </div>
+        )}
         {ticks.map((t, i) => (
-          <span key={`y${i}`} className="lc-y" aria-hidden="true" style={{ top: `${(y(t) / H) * 100}%` }}>{compact(t)}</span>
+          <span key={`y${i}`} className="lc-y" aria-hidden="true" style={{ top: `${(y(t) / H) * 100}%` }}>{tick(t)}</span>
         ))}
         {labelIdx.map((i, k) => {
           const edge = points.length > 1 && i === 0 ? ' first' : points.length > 1 && i === points.length - 1 ? ' last' : '';
-          const opt = labelIdx.length > 3 && k % 2 === 1 && k !== labelIdx.length - 1 ? ' lc-opt' : '';
+          const opt = labelIdx.length > 3 && (labelIdx.length - 1 - k) % 2 === 1 ? ' lc-opt' : '';
           return <span key={`x${i}`} className={`lc-x${edge}${opt}`} aria-hidden="true" style={{ left: `${(x(i) / W) * 100}%` }}>{points[i].label}</span>;
         })}
       </div>

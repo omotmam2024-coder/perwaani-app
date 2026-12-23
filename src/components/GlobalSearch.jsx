@@ -1,6 +1,6 @@
 import { useEffect, useRef, useState } from "react";
 import { Icon } from "./ui";
-import { money } from "../lib/format";
+import { money, niceDate, usd } from "../lib/format";
 import { useDebounce } from "../lib/hooks";
 import { fromDB } from "../lib/records";
 import { SUPABASE_KEY, SUPABASE_URL, getSession, searchTerm } from "../lib/supabase";
@@ -44,7 +44,7 @@ export function GlobalSearch({ onNavigate }) {
   return (
     <div className="gsearch" ref={wrapRef} onKeyDown={e=>{if(e.key==="Escape")setOpen(false);}}>
       <Icon name="search" size={16}/>
-      <input className="input" type="search" placeholder="Find a sender, receiver or passenger" aria-label="Search all records" value={query} onChange={e=>setQuery(e.target.value)} onFocus={()=>results&&setOpen(true)}/>
+      <input className="input" type="search" placeholder="Search all records" aria-label="Search all records" value={query} onChange={e=>setQuery(e.target.value)} onFocus={()=>results&&setOpen(true)}/>
       {loading&&<span className="gsearch-end" aria-hidden="true"><span className="spinner"/></span>}
       {!loading&&query&&<button type="button" className="gsearch-end" onClick={clear} aria-label="Clear search"><Icon name="close" size={14}/></button>}
       {open&&results&&(
@@ -52,16 +52,16 @@ export function GlobalSearch({ onNavigate }) {
           {total===0?<div className="gresults-empty">No records match &ldquo;{query}&rdquo;</div>:<>
             <Group title="Cargo" rows={results.cargo} page="cargo" render={r=><>
               <span className="gresult-main">{r.senderName} to {r.receiverName}</span>
-              <span className="gresult-sub">{r.description} {r.receivingDate}</span>
+              <span className="gresult-sub">{r.description}, {niceDate(r.receivingDate)}</span>
               <span className="gresult-amt">{money("SSP",r.amount)}</span></>}/>
             <Group title="Tickets" rows={results.tickets} page="ticketing" render={r=><>
               <span className="gresult-main">{r.passengerName}</span>
               <span className="gresult-sub">#{r.ticketNo} {r.from} to {r.to}</span>
-              <span className="gresult-amt">{money("$",r.fees)}</span></>}/>
+              <span className="gresult-amt">{usd(r.fees)}</span></>}/>
             <Group title="Bookings" rows={results.bookings} page="bookings" render={r=><>
               <span className="gresult-main">{r.passengerName}</span>
               <span className="gresult-sub">{r.bookingId} {r.from} to {r.to}, {r.seatClass}</span>
-              <span className="gresult-amt">{money("$",r.total)}</span></>}/>
+              <span className="gresult-amt">{usd(r.total)}</span></>}/>
             <Group title="Transfers" rows={results.transfers} page="transfers" render={r=><>
               <span className="gresult-main">{r.senderName} to {r.receiverName}</span>
               <span className="gresult-sub">{r.ref} {r.senderOffice} to {r.receiverOffice}, {statusLabel(r.status).toLowerCase()}</span>

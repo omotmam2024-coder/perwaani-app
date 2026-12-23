@@ -1,5 +1,5 @@
 import { render, screen } from '@testing-library/react';
-import { compact, LineChart, MonthBars, Ring, Sparkline } from './charts';
+import { compact, LineChart, niceTicks, MonthBars, Ring, Sparkline } from './charts';
 
 test('compact shortens large numbers', () => {
   expect(compact(950)).toBe('950');
@@ -84,4 +84,23 @@ test('LineChart axis labels are HTML, not scaled svg text', () => {
   const { container } = render(<LineChart points={[{ label: 'Jan', value: 1 }, { label: 'Feb', value: 5 }]} label="x" />);
   expect(container.querySelector('svg text')).toBeNull();
   expect(container.querySelector('.lc-x')).toHaveTextContent('Jan');
+});
+
+test('niceTicks gives round steps that cover the data, highest first', () => {
+  expect(niceTicks(0, 2387)).toEqual([3000, 2000, 1000, 0]);
+  expect(niceTicks(0, 1576.45)).toEqual([2000, 1000, 0]);
+  expect(niceTicks(0, 0)).toEqual([0]);
+  const t = niceTicks(-420, 1300);
+  expect(t).toContain(0);
+  expect(t[0]).toBeGreaterThanOrEqual(1300);
+  expect(t[t.length - 1]).toBeLessThanOrEqual(-420);
+});
+
+test('LineChart labels all six months and spaces longer ranges evenly to the latest', () => {
+  const months = (n) => Array.from({ length: n }, (_, i) => ({ label: `m${i}`, value: i }));
+  const labels = (c) => [...c.querySelectorAll('.lc-x')].map((el) => el.textContent);
+  const { container, rerender } = render(<LineChart points={months(6)} label="x" />);
+  expect(labels(container)).toEqual(['m0', 'm1', 'm2', 'm3', 'm4', 'm5']);
+  rerender(<LineChart points={months(12)} label="x" />);
+  expect(labels(container)).toEqual(['m2', 'm5', 'm8', 'm11']);
 });
