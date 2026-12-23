@@ -2,6 +2,7 @@ import { useState } from "react";
 import { ConfirmModal, Drawer, Field, Icon, PageHead, SaveButton, ctl } from "../components/ui";
 import { fmt, niceDate, uid, usd } from "../lib/format";
 import { flightFromDB, flightLoad, flightProfit, flightToDB, loadCandidates, unflown } from "../lib/flights";
+import { collapseRow, useRowFlash } from "../lib/motion";
 import { sb } from "../lib/supabase";
 import { V } from "../lib/validate";
 import { printFlightSheet } from "../print/flightSheet";
@@ -62,6 +63,7 @@ export function Flights({ flights, cargo, tickets, bookings, setFlights, setCarg
   const emptyDraft = () => ({ id: null, flightDate: localToday(), route: "Juba → Pochalla", operator: "", hireUsd: "", otherCostsUsd: "", otherCostsNote: "", rateSspPerUsd: "" });
   const [showForm, setShowForm] = useState(false), [draft, setDraft] = useState(emptyDraft);
   const [sel, setSel] = useState({ cargo: new Set(), tickets: new Set(), bookings: new Set() });
+  const flash = useRowFlash();
   const [saving, setSaving] = useState(false), [saved, setSaved] = useState(false);
   const [confirmDelete, setConfirmDelete] = useState(null), [dateError, setDateError] = useState(""), [costErrors, setCostErrors] = useState({});
 
@@ -139,6 +141,7 @@ export function Flights({ flights, cargo, tickets, bookings, setFlights, setCarg
         const on = new Set(ids[k.key]);
         setters[k.key](list => list.map(x => on.has(x.id) ? { ...x, flightId: id } : x.flightId === id ? { ...x, flightId: null } : x));
       });
+      flash(id);
       toast("Flight saved", "success");
       close();
     } catch (e) {
@@ -152,6 +155,7 @@ export function Flights({ flights, cargo, tickets, bookings, setFlights, setCarg
     setConfirmDelete(null);
     try {
       await sb.remove("flights", id);
+      await collapseRow(id);
       setFlights(list => list.filter(x => x.id !== id));
       KINDS.forEach(k => setters[k.key](list => list.map(x => x.flightId === id ? { ...x, flightId: null } : x)));
       toast("Flight deleted", "success");
@@ -178,7 +182,7 @@ export function Flights({ flights, cargo, tickets, bookings, setFlights, setCarg
           <tbody>{sorted.map(f => {
             const l = flightLoad(f, data), p = flightProfit(f, l);
             return (
-              <tr key={f.id}>
+              <tr key={f.id} data-row={f.id}>
                 <td className="fl-date">{niceDate(f.flightDate)}</td>
                 <td><div className="who">{f.operator || "—"}</div><div className="who-sub">{f.route}</div><div className="who-sub fl-load-sub">{niceDate(f.flightDate)} · {loadText(p)}</div><div className="who-sub fl-load-sub">{p.incomeUsd == null ? "" : `income ${usd(p.incomeUsd)}, `}costs {usd(p.costsUsd)}</div></td>
                 <td className="fl-load">{loadText(p)}</td>

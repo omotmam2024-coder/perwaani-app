@@ -88,7 +88,7 @@ export function Invoice({ cargo, tickets, bookings, toast, can }) {
           <div className="fields">
             <Field id="i-type" label="Invoice for" span>
               <select {...ctl("i-type",null,"select")} value={form.type} onChange={e=>setForm(f=>({...f,type:e.target.value,refId:""}))}>
-                <option value="cargo">Cargo entry</option><option value="tickets">Ticket</option><option value="bookings">Booking</option>
+                <option value="cargo">Cargo entry</option><option value="bookings">Booking</option>{tickets.length>0&&<option value="tickets">Older ticket without a booking</option>}
               </select>
             </Field>
             <Field id="i-ref" label="Record" required error={invErrors.refId} span>

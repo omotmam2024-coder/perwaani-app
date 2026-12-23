@@ -162,9 +162,9 @@ export function RegisterTools({ search, setSearch, placeholder, owedOnly, setOwe
         <Icon name="search" size={16}/>
         <input className="input" type="search" placeholder={placeholder} aria-label={placeholder} value={search} onChange={e=>setSearch(e.target.value)}/>
       </div>
-      <button type="button" className="btn btn-primary" onClick={onNew} disabled={!canCreate} title={canCreate?undefined:"Your role can't create records"}>
+      {onNew && <button type="button" className="btn btn-primary" onClick={onNew} disabled={!canCreate} title={canCreate?undefined:"Your role can't create records"}>
         <Icon name="plus" size={16}/>{newLabel}
-      </button>
+      </button>}
     </>
   );
 }
@@ -199,7 +199,7 @@ export function RowActions({ label, onPrint, onEdit, onDelete, can }) {
     <div className="row-actions">
       {onPrint && <button type="button" className="icon-btn" onClick={onPrint} aria-label={`Print ${label}`} title="Print"><Icon name="print" size={16}/></button>}
       <button type="button" className="icon-btn" onClick={onEdit} disabled={!can("edit")} aria-label={`Edit ${label}`} title="Edit"><Icon name="edit" size={16}/></button>
-      <button type="button" className="icon-btn danger" onClick={onDelete} disabled={!can("delete")} aria-label={`Delete ${label}`} title="Delete"><Icon name="trash" size={16}/></button>
+      {onDelete && <button type="button" className="icon-btn danger" onClick={onDelete} disabled={!can("delete")} aria-label={`Delete ${label}`} title="Delete"><Icon name="trash" size={16}/></button>}
     </div>
   );
 }

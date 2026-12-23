@@ -2,6 +2,7 @@ import { useState } from "react";
 import { ConfirmModal, Drawer, ErrorSummary, Field, Icon, PageHead, PaySummary, RegisterEmpty, Route, SaveButton, TagId, ctl } from "../components/ui";
 import { OWED_EPS, fmt, money, niceDate, today, uid } from "../lib/format";
 import { useDialog } from "../lib/hooks";
+import { collapseRow, useRowFlash } from "../lib/motion";
 import { sb } from "../lib/supabase";
 import { CURRENCIES, OFFICES, TRANSFER_COLUMNS, calcPayout, curName, isKeptRecord, makePickupCode, nextTransferRef, owedOf, statusLabel, summarizeTransfers, totalDue, transferFromDB, transferToDB } from "../lib/transfers";
 import { V, blockSci, paidRule } from "../lib/validate";
@@ -90,6 +91,7 @@ export function SavedTransferDialog({ transfer: t, onClose }) {
 export function Transfers({ data, setData, toast, can, missing }) {
   const [showForm,setShowForm]=useState(false),[search,setSearch]=useState(""),[editing,setEditing]=useState(null),[saving,setSaving]=useState(false);
   const [confirmDelete,setConfirmDelete]=useState(null);
+  const flash=useRowFlash();
   const [waitingOnly,setWaitingOnly]=useState(false);
   const [payingOut,setPayingOut]=useState(null);
   const [justSaved,setJustSaved]=useState(null);
@@ -132,6 +134,7 @@ export function Transfers({ data, setData, toast, can, missing }) {
         const row={...form,id:editing};
         await sb.update("transfers",editing,transferToDB(row),TRANSFER_COLUMNS);
         setData(d=>d.map(r=>r.id===editing?row:r));
+        flash(row.id);
         toast(`Transfer ${row.ref} updated`,"success");
         close();
       }else{
@@ -156,6 +159,7 @@ export function Transfers({ data, setData, toast, can, missing }) {
     setConfirmDelete(null);
     try{
       await sb.remove("transfers",id);
+      await collapseRow(id);
       setData(d=>d.filter(r=>r.id!==id));
       toast("Transfer deleted","success");
     }catch(e){toast("Couldn't delete: "+e.message,"error");}
@@ -189,8 +193,8 @@ export function Transfers({ data, setData, toast, can, missing }) {
   return (
     <div>
       {confirmDelete&&<ConfirmModal title="Delete this transfer?" message="The transfer and its pickup code will be removed. This can't be undone." onConfirm={del} onCancel={()=>setConfirmDelete(null)}/>}
-      {payingOut&&<PayOutDialog transfer={payingOut} onClose={()=>setPayingOut(null)} onPaid={row=>{setData(d=>d.map(r=>r.id===row.id?row:r));setPayingOut(null);toast(`${row.ref} paid out to ${row.collectorName||row.receiverName}`,"success");}}/>}
-      {justSaved&&<SavedTransferDialog transfer={justSaved} onClose={()=>setJustSaved(null)}/>}
+      {payingOut&&<PayOutDialog transfer={payingOut} onClose={()=>setPayingOut(null)} onPaid={row=>{setData(d=>d.map(r=>r.id===row.id?row:r));setPayingOut(null);flash(row.id);toast(`${row.ref} paid out to ${row.collectorName||row.receiverName}`,"success");}}/>}
+      {justSaved&&<SavedTransferDialog transfer={justSaved} onClose={()=>{flash(justSaved.id);setJustSaved(null);}}/>}
       <PageHead title="Money transfers" meta={waitingCount?<><strong>{waitingCount}</strong> waiting for pickup, <strong>{waitingText}</strong> to pay out</>:<>Nothing waiting for pickup</>}>
         <div className="segmented" role="group" aria-label="Status filter">
           <button type="button" aria-pressed={!waitingOnly} onClick={()=>setWaitingOnly(false)}>All</button>
@@ -210,7 +214,7 @@ export function Transfers({ data, setData, toast, can, missing }) {
         <div className="panel"><div className="table-wrap register"><table>
           <thead><tr><th className="c-ph">Reference</th><th>Sender and receiver</th><th className="c-ph">Route</th><th className="r c-ph">Sent</th><th className="r">To pay out</th><th className="c-lo">Status</th><th className="r"><span className="sr-only">Actions</span></th></tr></thead>
           <tbody>{filtered.map(r=>{const owed=owedOf(r);return(
-            <tr key={r.id}>
+            <tr key={r.id} data-row={r.id}>
               <td className="c-ph"><TagId>{r.ref}</TagId><div className="who-sub" style={{marginTop:4}}>{niceDate(r.date)}</div>{r.receivedBy&&<div className="who-sub" title="Received the money">by {r.receivedBy}</div>}</td>
               <td className="tr-people"><div className="who" title={r.senderName}>{r.senderName||"—"}</div><div className="who-sub" title={r.receiverName}>to {r.receiverName||"—"}</div>
                 <div className="s-ph"><div className="who-sub">{r.senderOffice||"—"} to {r.receiverOffice||"—"}</div><div className="who-sub">sent {money(r.sentCurrency,r.amountSent)}</div><div className="who-sub">fee {fmt(r.fee)}</div>{owed>OWED_EPS&&<div className="who-sub owes">owes {fmt(owed)}</div>}<div className="who-sub">{niceDate(r.date)}</div>{r.receivedBy&&<div className="who-sub">by {r.receivedBy}</div>}<TagId>{r.ref}</TagId></div></td>

@@ -81,6 +81,12 @@ export const sb = {
       if (page.length < PAGE_SIZE) return rows;
     }
   },
+  // Rows where one column equals a value.
+  async selectWhere(table, col, value) {
+    const res = await fetch(`${SUPABASE_URL}/rest/v1/${table}?${col}=eq.${encodeURIComponent(value)}`, { headers: sbHeaders() });
+    if (!res.ok) await sbFail(res);
+    return res.json();
+  },
   async insert(table, row, columns = "") {
     const res = await fetch(`${SUPABASE_URL}/rest/v1/${table}${columns ? `?select=${columns}` : ""}`, { method:"POST", headers:sbHeaders({ "Prefer":"return=representation" }), body:JSON.stringify(row) });
     if (!res.ok) await sbFail(res);

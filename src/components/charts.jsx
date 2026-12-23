@@ -1,4 +1,5 @@
-import { useId, useState } from 'react';
+import { useId, useRef, useState } from 'react';
+import { useGlide } from '../lib/motion';
 
 export function compact(n) {
   const units = [
@@ -176,6 +177,17 @@ export function LineChart({ points = [], format = String, tick = compact, label 
   const baseY = y(0);
   const area = flat ? null : `${left},${baseY} ${linePts} ${W - right},${baseY}`;
   const hasNeg = min < 0;
+  // When the range changes the line glides to its new shape; the last number is the zero line.
+  const lineRef = useRef(null);
+  const areaRef = useRef(null);
+  const dotRef = useRef(null);
+  useGlide(flat ? [] : [...values.map((v) => +y(v).toFixed(1)), baseY], (nums) => {
+    const base = nums[nums.length - 1];
+    const pts = nums.slice(0, -1).map((v, i) => `${+x(i).toFixed(1)},${+v.toFixed(1)}`).join(' ');
+    lineRef.current?.setAttribute('points', pts);
+    areaRef.current?.setAttribute('points', `${left},${base} ${pts} ${W - right},${base}`);
+    dotRef.current?.setAttribute('cy', nums[nums.length - 2]);
+  });
   const labelIdx = pickLabels(points.length);
   const shown = hover != null && hover < points.length ? hover : null;
   const track = (e) => {
@@ -199,10 +211,10 @@ export function LineChart({ points = [], format = String, tick = compact, label 
             <line key={i} x1={left} x2={W - right} y1={y(t)} y2={y(t)} stroke="var(--rule-soft)" strokeWidth="1" />
           ))}
           {hasNeg && <line data-zero x1={left} x2={W - right} y1={baseY} y2={baseY} stroke="var(--owed)" strokeWidth="1.25" strokeDasharray="5 5" />}
-          {area && <polygon points={area} fill={`url(#${gid})`} />}
-          <polyline points={linePts} fill="none" stroke="var(--cyan)" strokeWidth="2.5" strokeLinejoin="round" strokeLinecap="round" />
+          {area && <polygon ref={areaRef} points={area} fill={`url(#${gid})`} />}
+          <polyline ref={lineRef} points={linePts} fill="none" stroke="var(--cyan)" strokeWidth="2.5" strokeLinejoin="round" strokeLinecap="round" />
           {!flat && (
-            <circle cx={x(values.length - 1)} cy={y(values[values.length - 1])} r="4.5" fill="var(--surface)" stroke="var(--cyan)" strokeWidth="2.5">
+            <circle ref={dotRef} cx={x(values.length - 1)} cy={y(values[values.length - 1])} r="4.5" fill="var(--surface)" stroke="var(--cyan)" strokeWidth="2.5">
               <title>{format(values[values.length - 1])}</title>
             </circle>
           )}
@@ -240,9 +252,22 @@ export function Ring({ parts = [], center, label }) {
   const c = 2 * Math.PI * r;
   const live = parts.filter((p) => Number(p.value) > 0);
   const total = live.reduce((s, p) => s + Number(p.value), 0);
+  const gap = live.length > 1 ? 2 : 0;
+  const svgRef = useRef(null);
+  // One share per part, including empty ones, so each colour glides from its own old size.
+  useGlide(total > 0 ? parts.map((p) => Math.max(0, Number(p.value) || 0) / total) : [], (shares) => {
+    let at = 0;
+    parts.forEach((p, i) => {
+      const len = shares[i] * c;
+      const arc = [...(svgRef.current?.querySelectorAll('[data-part]') || [])].find((el) => el.dataset.part === p.label);
+      arc?.setAttribute('stroke-dasharray', `${Math.max(0, len - gap)} ${c}`);
+      arc?.setAttribute('stroke-dashoffset', -at);
+      at += len;
+    });
+  });
   let offset = 0;
   return (
-    <svg viewBox={`0 0 ${S} ${S}`} width={S} height={S} role="img" aria-label={label} style={{ maxWidth: '100%', height: 'auto' }}>
+    <svg ref={svgRef} viewBox={`0 0 ${S} ${S}`} width={S} height={S} role="img" aria-label={label} style={{ maxWidth: '100%', height: 'auto' }}>
       <circle cx={S / 2} cy={S / 2} r={r} fill="none" stroke="var(--rule-soft)" strokeWidth={sw} />
       {live.map((p) => {
         const len = (Number(p.value) / total) * c;
@@ -256,7 +281,7 @@ export function Ring({ parts = [], center, label }) {
             fill="none"
             stroke={TONES[p.tone] || p.tone || 'var(--navy)'}
             strokeWidth={sw}
-            strokeDasharray={`${Math.max(0, len - (live.length > 1 ? 2 : 0))} ${c}`}
+            strokeDasharray={`${Math.max(0, len - gap)} ${c}`}
             strokeDashoffset={-offset}
             transform={`rotate(-90 ${S / 2} ${S / 2})`}
           />

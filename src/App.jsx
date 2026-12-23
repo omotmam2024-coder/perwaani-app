@@ -1,8 +1,9 @@
-import { useCallback, useEffect, useState } from "react";
+import { useCallback, useEffect, useMemo, useState } from "react";
 import { GlobalSearch } from "./components/GlobalSearch";
 import { Icon, Toast } from "./components/ui";
 import { useIsMobile, useTheme } from "./lib/hooks";
-import { fromDB } from "./lib/records";
+import { loadMotion } from "./lib/motion";
+import { fromDB, ownMoney } from "./lib/records";
 import { auth, clearSession, getSession, refreshSession, sb } from "./lib/supabase";
 import { TRANSFER_COLUMNS, transferFromDB } from "./lib/transfers";
 import { Bookings } from "./pages/Bookings";
@@ -50,6 +51,9 @@ export default function App() {
   const [cargo,setCargo]      = useState([]);
   const [tickets,setTickets]  = useState([]);
   const [bookings,setBookings]= useState([]);
+  const [bookingToOpen,setBookingToOpen]= useState(null);
+  // A booking's ticket is left out wherever money or passengers are counted
+  const paidTickets = useMemo(()=>ownMoney(tickets),[tickets]);
   const [transfers,setTransfers]= useState([]);
   const [transfersMissing,setTransfersMissing]= useState(false);
   const [flights,setFlights]= useState([]);
@@ -106,6 +110,7 @@ export default function App() {
   const userId = session?.userId;
   useEffect(()=>{
     if (!userId) return;
+    loadMotion();
     setLoading(true); setDbError(null);
     Promise.all([
       sb.select("cargo").then(r=>r.map(fromDB.cargo)),
@@ -134,7 +139,8 @@ export default function App() {
   if (!session) return <LoginScreen onLogin={handleLogin}/>;
 
   const isAdmin = session.role==="admin";
-  const navigate = id => { setPage(id); if (isMobile) setMobileSideOpen(false); };
+  const navigate = id => { setBookingToOpen(null); setPage(id); if (isMobile) setMobileSideOpen(false); };
+  const editBooking = id => { navigate("bookings"); setBookingToOpen(id); };
   const railClass = ["rail", isMobile ? (mobileSideOpen ? "open" : "") : (sideExpanded ? "" : "collapsed")].filter(Boolean).join(" ");
   const railHidden = isMobile && !mobileSideOpen;
   const displayName = session.fullName || session.email || "User";
@@ -205,14 +211,14 @@ export default function App() {
             </div>
           ) : (
             <>
-              {page==="dashboard" && <Dashboard cargo={cargo} tickets={tickets} bookings={bookings} transfers={transfers} flights={flights} transfersMissing={transfersMissing} onNavigate={navigate} userName={session.fullName}/>}
+              {page==="dashboard" && <Dashboard cargo={cargo} tickets={paidTickets} bookings={bookings} transfers={transfers} flights={flights} transfersMissing={transfersMissing} onNavigate={navigate} userName={session.fullName}/>}
               {page==="cargo"     && <CargoRegister data={cargo}    setData={setCargo}    toast={showToast} can={can}/>}
-              {page==="ticketing" && <Ticketing     data={tickets}  setData={setTickets}  toast={showToast} can={can}/>}
-              {page==="bookings"  && <Bookings      data={bookings} setData={setBookings} toast={showToast} can={can}/>}
-              {page==="flights"   && <Flights flights={flights} cargo={cargo} tickets={tickets} bookings={bookings} setFlights={setFlights} setCargo={setCargo} setTickets={setTickets} setBookings={setBookings} toast={showToast} can={can} missing={flightsMissing} loadError={flightsError} userName={session.fullName}/>}
+              {page==="ticketing" && <Ticketing     data={tickets}  setData={setTickets} bookings={bookings} onEditBooking={editBooking} onNavigate={navigate} toast={showToast} can={can}/>}
+              {page==="bookings"  && <Bookings      data={bookings} setData={setBookings} tickets={tickets} setTickets={setTickets} openId={bookingToOpen} toast={showToast} can={can}/>}
+              {page==="flights"   && <Flights flights={flights} cargo={cargo} tickets={paidTickets} bookings={bookings} setFlights={setFlights} setCargo={setCargo} setTickets={setTickets} setBookings={setBookings} toast={showToast} can={can} missing={flightsMissing} loadError={flightsError} userName={session.fullName}/>}
               {page==="transfers" && <Transfers     data={transfers} setData={setTransfers} toast={showToast} can={can} missing={transfersMissing}/>}
-              {page==="invoice"   && <Invoice cargo={cargo} tickets={tickets} bookings={bookings} toast={showToast} can={can}/>}
-              {page==="reports"   && <Reports cargo={cargo} tickets={tickets} bookings={bookings} transfers={transfers} transfersMissing={transfersMissing} flights={flights} flightsMissing={flightsMissing} flightsError={flightsError} userName={session.fullName}/>}
+              {page==="invoice"   && <Invoice cargo={cargo} tickets={paidTickets} bookings={bookings} toast={showToast} can={can}/>}
+              {page==="reports"   && <Reports cargo={cargo} tickets={paidTickets} bookings={bookings} transfers={transfers} transfersMissing={transfersMissing} flights={flights} flightsMissing={flightsMissing} flightsError={flightsError} userName={session.fullName}/>}
               {page==="users"     && isAdmin && <UserManagement session={session} toast={showToast}/>}
             </>
           )}

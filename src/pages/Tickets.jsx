@@ -1,7 +1,8 @@
 import { useState } from "react";
 import { ConfirmModal, Drawer, ErrorSummary, Field, Icon, PageHead, PaySummary, PhoneTotals, RegisterEmpty, RegisterTools, Route, RowActions, SaveButton, StatusPill, TagId, ctl } from "../components/ui";
-import { OWED_EPS, calcBal, calcPaid, fmt, niceDate, today, uid, usd } from "../lib/format";
-import { saveWithPaid, savedField, toDB } from "../lib/records";
+import { OWED_EPS, calcBal, calcPaid, fmt, niceDate, usd } from "../lib/format";
+import { saveWithPaid, toDB } from "../lib/records";
+import { collapseRow, useRowFlash } from "../lib/motion";
 import { sb } from "../lib/supabase";
 import { V, blockSci, paidRule } from "../lib/validate";
 import { buildTicketHTML, printInNewWindow } from "../print/print";
@@ -9,18 +10,17 @@ import { buildTicketHTML, printInNewWindow } from "../print/print";
 
 /* ══════════════════════════════════════════════
    TICKETING
+   Tickets are issued by the database when a booking is saved
+   (supabase/booking-tickets.sql). Only the few issued by hand before
+   that can be edited or deleted here.
 ══════════════════════════════════════════════ */
-export function Ticketing({ data, setData, toast, can }) {
+export function Ticketing({ data, setData, bookings, toast, can, onEditBooking, onNavigate }) {
   const [showForm,setShowForm]=useState(false),[search,setSearch]=useState(""),[editing,setEditing]=useState(null),[saving,setSaving]=useState(false);
   const [confirmDelete,setConfirmDelete]=useState(null);
+  const flash=useRowFlash();
   const [owedOnly,setOwedOnly]=useState(false);
 
-  // Next ticket number comes from the highest number in the data, never data.length,
-  // so it stays right after deletions.
-  const getNextTicket = () => data.length ? Math.max(...data.map(r => Number(r.ticketNo) || 0)) + 1 : 1001;
-
-  const emptyForm={ticketNo:getNextTicket(),date:today(),passengerName:"",phone:"",fees:"",weightKg:"",checkInTime:"",departureTime:"",arrivalTime:"",from:"",to:"",flightNo:"",paymentStatus:"Paid",remarks:"",amountPaid:""};
-  const [form,setForm]=useState(emptyForm),[errors,setErrors]=useState({});
+  const [form,setForm]=useState({}),[errors,setErrors]=useState({});
   const set=(k,v)=>setForm(f=>({...f,[k]:v}));
   const validate = () => {
     const e = V.run([
@@ -46,19 +46,11 @@ export function Ticketing({ data, setData, toast, can }) {
     if(!validate()) return;
     setSaving(true);
     try{
-      const id=editing||uid("TKT"),row={...form,id};
-      if(editing){
-        await saveWithPaid("update","tickets",editing,toDB.tickets(row),toast);
-        setData(d=>d.map(r=>r.id===editing?row:r));
-        toast(`Ticket #${row.ticketNo} updated`,"success");
-      } else {
-        // The database assigns the ticket number (supabase/ticket-booking-numbers.sql);
-        // show the one it saved, which may differ from the number guessed here.
-        const saved=await saveWithPaid("insert","tickets",null,toDB.tickets(row),toast);
-        const ticketNo=savedField(saved,"ticket_no")??row.ticketNo;
-        setData(d=>[{...row,ticketNo},...d]);
-        toast(`Ticket #${ticketNo} issued`,"success");
-      }
+      const id=editing,row={...form,id};
+      await saveWithPaid("update","tickets",id,toDB.tickets(row),toast);
+      setData(d=>d.map(r=>r.id===id?row:r));
+      toast(`Ticket #${row.ticketNo} updated`,"success");
+      flash(id);
       close();
     }catch(e){toast("Couldn't save: "+e.message,"error");}
     setSaving(false);
@@ -68,14 +60,15 @@ export function Ticketing({ data, setData, toast, can }) {
     setConfirmDelete(null);
     try{
       await sb.remove("tickets",id);
+      await collapseRow(id);
       setData(d=>d.filter(r=>r.id!==id));
       toast("Ticket deleted","success");
     }catch(e){toast("Couldn't delete: "+e.message,"error");}
   };
-  const openNew=()=>{setForm({...emptyForm,ticketNo:getNextTicket()});setEditing(null);setErrors({});setShowForm(true);};
-  const openEdit=r=>{setForm(r);setEditing(r.id);setErrors({});setShowForm(true);};
+  const bookingNo=r=>r.fromBooking&&(bookings.find(b=>b.id===r.fromBooking)?.bookingId||"");
+  const openEdit=r=>{if(r.fromBooking){onEditBooking(r.fromBooking);return;}setForm(r);setEditing(r.id);setErrors({});setShowForm(true);};
   const q=search.toLowerCase();
-  const filtered=data.filter(r=>[r.passengerName,r.ticketNo,r.phone,r.from,r.to,r.flightNo].some(v=>String(v??"").toLowerCase().includes(q))&&(!owedOnly||calcBal(r.fees,r.amountPaid)>OWED_EPS));
+  const filtered=data.filter(r=>[r.passengerName,r.ticketNo,bookingNo(r),r.phone,r.from,r.to,r.flightNo].some(v=>String(v??"").toLowerCase().includes(q))&&(!owedOnly||calcBal(r.fees,r.amountPaid)>OWED_EPS));
   const totalFees=filtered.reduce((s,r)=>s+Number(r.fees||0),0);
   const totalPaid=filtered.reduce((s,r)=>s+calcPaid(r.fees,r.amountPaid),0),totalBal=filtered.reduce((s,r)=>s+calcBal(r.fees,r.amountPaid),0);
   const allOwed=data.reduce((s,r)=>s+calcBal(r.fees,r.amountPaid),0);
@@ -85,20 +78,20 @@ export function Ticketing({ data, setData, toast, can }) {
     <div>
       {confirmDelete&&<ConfirmModal title="Delete this ticket?" message="The ticket will be removed from the register. This can't be undone." onConfirm={del} onCancel={()=>setConfirmDelete(null)}/>}
       <PageHead title="Tickets" meta={<><strong>{data.length}</strong> {data.length===1?"ticket":"tickets"} issued, <strong>{usd(allOwed)}</strong> still owed</>}>
-        <RegisterTools search={search} setSearch={setSearch} placeholder="Search passenger, ticket, phone or city" owedOnly={owedOnly} setOwedOnly={setOwedOnly} onNew={openNew} newLabel="Issue ticket" canCreate={can("create")}/>
+        <RegisterTools search={search} setSearch={setSearch} placeholder="Search passenger, ticket, booking or city" owedOnly={owedOnly} setOwedOnly={setOwedOnly}/>
       </PageHead>
 
       {filtered.length===0 ? (
-        <RegisterEmpty icon="ticket" filtered={data.length>0} title="No tickets issued yet" body="Issued tickets appear here and can be printed for the passenger."
-          action={can("create")&&<button type="button" className="btn btn-primary" onClick={openNew}><Icon name="plus" size={16}/>Issue ticket</button>}/>
+        <RegisterEmpty icon="ticket" filtered={data.length>0} title="No tickets issued yet" body="When you book a passenger, their ticket is issued automatically and appears here, ready to print."
+          action={can("create")&&<button type="button" className="btn btn-primary" onClick={()=>onNavigate("bookings")}><Icon name="booking" size={16}/>Go to bookings</button>}/>
       ) : (
         <div className="panel"><div className="table-wrap register"><table>
           <thead><tr><th className="c-ph">Ticket</th><th>Passenger</th><th className="c-ph">Route</th><th className="c-lo">Flight</th><th className="c-ph">Date</th><th className="c-lo">Departs</th><th className="r c-ph">Fee (USD)</th><th className="r c-ph">Paid</th><th className="r">Balance<span className="s-ph"> (USD)</span></th><th className="c-ph">Status</th><th className="r"><span className="sr-only">Actions</span></th></tr></thead>
           <tbody>{filtered.map(r=>{const bal=calcBal(r.fees,r.amountPaid);return(
-            <tr key={r.id}>
-              <td className="c-ph"><TagId>#{r.ticketNo}</TagId></td>
+            <tr key={r.id} data-row={r.id}>
+              <td className="c-ph"><TagId>#{r.ticketNo}</TagId>{r.fromBooking&&<div className="who-sub">{bookingNo(r)}</div>}</td>
               <td><div className="who">{r.passengerName||"—"}</div><div className="who-sub">{r.phone}</div>
-                <div className="s-ph"><div className="who-sub">{r.from||"—"} to {r.to||"—"}{r.flightNo?`, ${r.flightNo}`:""}</div><div className="who-sub">{niceDate(r.date)}{r.departureTime?`, ${r.departureTime}`:""}</div><TagId>#{r.ticketNo}</TagId></div></td>
+                <div className="s-ph"><div className="who-sub">{r.from||"—"} to {r.to||"—"}{r.flightNo?`, ${r.flightNo}`:""}</div><div className="who-sub">{niceDate(r.date)}{r.departureTime?`, ${r.departureTime}`:""}</div><div className="tag-row"><TagId>#{r.ticketNo}</TagId>{r.fromBooking&&<span className="who-sub">{bookingNo(r)}</span>}</div></div></td>
               <td className="c-ph"><Route from={r.from} to={r.to}/>{r.flightNo&&<div className="who-sub s-lo">{r.flightNo}</div>}</td>
               <td className="amt c-lo">{r.flightNo||"—"}</td>
               <td className="date c-ph">{niceDate(r.date)}{r.departureTime&&<div className="who-sub s-lo">{r.departureTime}</div>}</td>
@@ -107,7 +100,7 @@ export function Ticketing({ data, setData, toast, can }) {
               <td className="r amt c-ph">{fmt(calcPaid(r.fees,r.amountPaid))}</td>
               <td className={`r amt ${bal>OWED_EPS?"owed":"settled"}`}>{bal>OWED_EPS?fmt(bal):"Paid"}<div className="who-sub s-ph">{bal>OWED_EPS?"of ":""}{fmt(r.fees)}</div></td>
               <td className="c-ph"><StatusPill status={r.paymentStatus}/></td>
-              <td><RowActions label={`ticket ${r.ticketNo}`} onPrint={()=>printInNewWindow(buildTicketHTML(r))} onEdit={()=>openEdit(r)} onDelete={()=>setConfirmDelete(r.id)} can={can}/></td>
+              <td><RowActions label={r.fromBooking?`booking for ticket ${r.ticketNo}`:`ticket ${r.ticketNo}`} onPrint={()=>printInNewWindow(buildTicketHTML(r))} onEdit={()=>openEdit(r)} onDelete={r.fromBooking?undefined:()=>setConfirmDelete(r.id)} can={can}/></td>
             </tr>);})}</tbody>
           <tfoot><tr><td colSpan={3}>Total{filtered.length!==data.length?` of ${filtered.length} shown`:""}</td><td className="c-lo"/><td/><td className="c-lo"/><td className="r">{fmt(totalFees)}</td><td className="r">{fmt(totalPaid)}</td><td className="r" style={totalBal>OWED_EPS?{color:"var(--owed)"}:undefined}>{fmt(totalBal)}</td><td colSpan={2}/></tr></tfoot>
         </table></div>
@@ -115,12 +108,12 @@ export function Ticketing({ data, setData, toast, can }) {
       )}
 
       {showForm&&(
-        <Drawer title={editing?`Edit ticket #${form.ticketNo}`:"Issue ticket"} onClose={close}
-          footer={<><PaySummary cur="$" amount={form.fees} amountPaid={form.amountPaid}/><span className="spacer"/><button type="button" className="btn btn-secondary" onClick={close}>Cancel</button><SaveButton saving={saving} label={editing?"Save changes":"Issue ticket"} form="ticket-form"/></>}>
+        <Drawer title={`Edit ticket #${form.ticketNo}`} onClose={close}
+          footer={<><PaySummary cur="$" amount={form.fees} amountPaid={form.amountPaid}/><span className="spacer"/><button type="button" className="btn btn-secondary" onClick={close}>Cancel</button><SaveButton saving={saving} label="Save changes" form="ticket-form"/></>}>
           <form id="ticket-form" onSubmit={submit} noValidate>
             <ErrorSummary errors={errors}/>
             <fieldset className="fieldset"><legend>Passenger</legend><div className="fields">
-              <Field id="t-no" label="Ticket number" hint={editing?undefined:"Confirmed when saved; it can change if someone else saves first"}><input {...ctl("t-no")} value={form.ticketNo||""} readOnly/></Field>
+              <Field id="t-no" label="Ticket number"><input {...ctl("t-no")} value={form.ticketNo||""} readOnly/></Field>
               <Field id="t-date" label="Date" required error={errors.date}><input {...ctl("t-date",errors.date)} type="date" {...f("date")}/></Field>
               <Field id="t-name" label="Passenger name" required error={errors.passengerName}><input {...ctl("t-name",errors.passengerName)} autoComplete="off" {...f("passengerName")}/></Field>
               <Field id="t-phone" label="Phone" error={errors.phone}><input {...ctl("t-phone",errors.phone)} type="tel" {...f("phone")}/></Field>

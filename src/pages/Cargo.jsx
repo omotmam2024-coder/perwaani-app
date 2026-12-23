@@ -2,6 +2,7 @@ import { useState } from "react";
 import { ConfirmModal, Drawer, ErrorSummary, Field, Icon, PageHead, PaySummary, PhoneTotals, RegisterEmpty, RegisterTools, RowActions, SaveButton, ctl } from "../components/ui";
 import { OWED_EPS, calcBal, calcPaid, fmt, money, niceDate, today, uid } from "../lib/format";
 import { saveWithPaid, toDB } from "../lib/records";
+import { collapseRow, useRowFlash } from "../lib/motion";
 import { sb } from "../lib/supabase";
 import { V, blockSci, paidRule } from "../lib/validate";
 
@@ -17,6 +18,7 @@ export const PAY_METHODS = ["Cash","Mobile Money","Bank Transfer","Credit","Ethi
 export function CargoRegister({ data, setData, toast, can }) {
   const [showForm,setShowForm]=useState(false),[search,setSearch]=useState(""),[editing,setEditing]=useState(null),[saving,setSaving]=useState(false);
   const [confirmDelete,setConfirmDelete]=useState(null);
+  const flash=useRowFlash();
   const [owedOnly,setOwedOnly]=useState(false);
   const emptyForm={receivingDate:today(),description:"",unitKg:"",unitPrice:"",qty:"",senderName:"",senderLocation:"",senderContact:"",receiverName:"",receiverLocation:"",receiverContact:"",paymentMethod:"Cash",amount:"",amountPaid:""};
   const [form,setForm]=useState(emptyForm),[errors,setErrors]=useState({});
@@ -48,11 +50,13 @@ export function CargoRegister({ data, setData, toast, can }) {
         const row={...form,id:editing};
         await saveWithPaid("update","cargo",editing,toDB.cargo(row),toast);
         setData(d=>d.map(r=>r.id===editing?row:r));
+        flash(row.id);
         toast("Cargo entry updated","success");
       } else {
         const row={...form,id:uid("CRG")};
         await saveWithPaid("insert","cargo",null,toDB.cargo(row),toast);
         setData(d=>[row,...d]);
+        flash(row.id);
         toast("Cargo received","success");
       }
       close();setForm(emptyForm);
@@ -64,6 +68,7 @@ export function CargoRegister({ data, setData, toast, can }) {
     setConfirmDelete(null);
     try{
       await sb.remove("cargo",id);
+      await collapseRow(id);
       setData(d=>d.filter(r=>r.id!==id));
       toast("Cargo entry deleted","success");
     }catch(e){toast("Couldn't delete: "+e.message,"error");}
@@ -92,7 +97,7 @@ export function CargoRegister({ data, setData, toast, can }) {
         <div className="panel"><div className="table-wrap register"><table>
           <thead><tr><th>Sender</th><th className="c-ph">Receiver</th><th className="c-ph">Item</th><th className="c-ph">Date</th><th className="r c-lo">Qty</th><th className="r c-lo">Unit price</th><th className="c-lo">Method</th><th className="r c-ph">Amount (SSP)</th><th className="r c-ph">Paid</th><th className="r">Balance<span className="s-ph"> (SSP)</span></th><th className="r"><span className="sr-only">Actions</span></th></tr></thead>
           <tbody>{filtered.map(r=>{const bal=calcBal(r.amount,r.amountPaid);return(
-            <tr key={r.id}>
+            <tr key={r.id} data-row={r.id}>
               <td><div className="who">{r.senderName||"—"}</div><div className="who-sub">{r.senderLocation}</div>
                 <div className="s-ph"><div className="who-sub">to {r.receiverName||"—"}{r.receiverLocation?`, ${r.receiverLocation}`:""}</div><div className="who-sub">{r.description||"—"}, {r.qty||"—"} × {fmt(r.unitPrice)}</div><div className="who-sub">{niceDate(r.receivingDate)}{r.paymentMethod?`, ${r.paymentMethod.toLowerCase()}`:""}</div></div></td>
               <td className="c-ph"><div className="who">{r.receiverName||"—"}</div><div className="who-sub">{r.receiverLocation}</div></td>

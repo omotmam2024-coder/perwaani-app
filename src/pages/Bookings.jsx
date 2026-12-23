@@ -1,20 +1,25 @@
 import { useState } from "react";
 import { ConfirmModal, Drawer, ErrorSummary, Field, Icon, PageHead, PaySummary, PhoneTotals, RegisterEmpty, RegisterTools, Route, RowActions, SaveButton, StatusPill, TagId, ctl } from "../components/ui";
 import { OWED_EPS, calcBal, calcPaid, fmt, niceDate, today, uid, usd } from "../lib/format";
-import { saveWithPaid, savedField, toDB } from "../lib/records";
+import { saveWithPaid, savedField, ticketForBooking, toDB } from "../lib/records";
+import { collapseRow, useRowFlash } from "../lib/motion";
 import { sb } from "../lib/supabase";
 import { V, blockSci, paidRule } from "../lib/validate";
+import { buildTicketHTML, printInNewWindow } from "../print/print";
 
 
 /* ══════════════════════════════════════════════
    BOOKINGS
 ══════════════════════════════════════════════ */
-export function Bookings({ data, setData, toast, can }) {
-  const [showForm,setShowForm]=useState(false),[search,setSearch]=useState(""),[editing,setEditing]=useState(null),[saving,setSaving]=useState(false);
+export function Bookings({ data, setData, tickets, setTickets, openId, toast, can }) {
+  // openId: a booking to open straight away (Edit on its ticket)
+  const opened=openId&&can("edit")?data.find(r=>r.id===openId):null;
+  const [showForm,setShowForm]=useState(!!opened),[search,setSearch]=useState(""),[editing,setEditing]=useState(opened?opened.id:null),[saving,setSaving]=useState(false);
   const [confirmDelete,setConfirmDelete]=useState(null);
+  const flash=useRowFlash();
   const [owedOnly,setOwedOnly]=useState(false);
-  const emptyForm={bookingDate:today(),passengerName:"",phone:"",idPassport:"",from:"",to:"",flightNo:"",departureDate:"",departureTime:"",seatClass:"Economy",luggageKg:"",fare:"",taxes:"",total:0,status:"Booked",amountPaid:""};
-  const [form,setForm]=useState(emptyForm),[errors,setErrors]=useState({});
+  const emptyForm={bookingDate:today(),passengerName:"",phone:"",idPassport:"",from:"",to:"",flightNo:"",departureDate:"",departureTime:"",checkInTime:"",arrivalTime:"",remarks:"",seatClass:"Economy",luggageKg:"",fare:"",taxes:"",total:0,status:"Booked",amountPaid:""};
+  const [form,setForm]=useState(opened||emptyForm),[errors,setErrors]=useState({});
   const set=(k,v)=>setForm(f=>{const nf={...f,[k]:v};if(k==="fare"||k==="taxes")nf.total=(parseFloat(k==="fare"?v:nf.fare)||0)+(parseFloat(k==="taxes"?v:nf.taxes)||0);return nf;});
   const validate = () => {
     const e = V.run([
@@ -37,6 +42,10 @@ export function Bookings({ data, setData, toast, can }) {
       const order = V.dateOrder(form.bookingDate, form.departureDate, "the booking date");
       if (order) e.departureDate = order;
     }
+    if (form.checkInTime && form.departureTime && form.checkInTime >= form.departureTime)
+      e.departureTime = "Departure must be after check-in";
+    if (form.departureTime && form.arrivalTime && form.arrivalTime <= form.departureTime)
+      e.arrivalTime = "Arrival must be after departure";
     setErrors(e);
     return Object.keys(e).length === 0;
   };
@@ -46,6 +55,13 @@ export function Bookings({ data, setData, toast, can }) {
     return `BKG-${String(maxSeq + 1).padStart(4, "0")}`;
   };
   const close=()=>{setShowForm(false);setEditing(null);setErrors({});};
+  const ticketOf=id=>tickets.find(t=>t.fromBooking===id);
+  // The database issues or updates the ticket as the booking is saved; fetch it for the screen.
+  const syncTicket=async id=>{
+    const ticket=await ticketForBooking(id);
+    if(ticket)setTickets(list=>list.some(t=>t.id===ticket.id)?list.map(t=>t.id===ticket.id?ticket:t):[ticket,...list]);
+    return ticket;
+  };
   const submit=async(ev)=>{
     ev && ev.preventDefault();
     if(!validate()) return;
@@ -55,14 +71,18 @@ export function Bookings({ data, setData, toast, can }) {
       if(editing){
         await saveWithPaid("update","bookings",editing,toDB.bookings(row),toast);
         setData(d=>d.map(r=>r.id===editing?row:r));
-        toast(`Booking ${bkgId} updated`,"success");
+        const ticket=await syncTicket(id);
+        toast(`Booking ${bkgId}${ticket?` and ticket #${ticket.ticketNo}`:""} updated`,"success");
       } else {
         // The database assigns the booking ID (supabase/ticket-booking-numbers.sql)
         const saved=await saveWithPaid("insert","bookings",null,toDB.bookings(row),toast);
         const bookingId=savedField(saved,"booking_id")??bkgId;
         setData(d=>[{...row,bookingId},...d]);
-        toast(`Booking ${bookingId} created`,"success");
+        const ticket=await syncTicket(id);
+        if(ticket)toast(`Booking ${bookingId} created, ticket #${ticket.ticketNo} issued`,"success");
+        else toast(`Booking ${bookingId} is saved, but its ticket couldn't be shown. Reload the page to see it.`,"info");
       }
+      flash(id);
       close();setForm(emptyForm);
     }catch(e){toast("Couldn't save: "+e.message,"error");}
     setSaving(false);
@@ -72,14 +92,16 @@ export function Bookings({ data, setData, toast, can }) {
     setConfirmDelete(null);
     try{
       await sb.remove("bookings",id);
+      await collapseRow(id);
       setData(d=>d.filter(r=>r.id!==id));
+      setTickets(list=>list.filter(t=>t.fromBooking!==id));
       toast("Booking deleted","success");
     }catch(e){toast("Couldn't delete: "+e.message,"error");}
   };
   const openNew=()=>{setForm(emptyForm);setEditing(null);setErrors({});setShowForm(true);};
   const openEdit=r=>{setForm(r);setEditing(r.id);setErrors({});setShowForm(true);};
   const q=search.toLowerCase();
-  const filtered=data.filter(r=>[r.passengerName,r.bookingId,r.phone,r.from,r.to,r.flightNo].some(v=>String(v??"").toLowerCase().includes(q))&&(!owedOnly||calcBal(r.total,r.amountPaid)>OWED_EPS));
+  const filtered=data.filter(r=>[r.passengerName,r.bookingId,ticketOf(r.id)?.ticketNo,r.phone,r.from,r.to,r.flightNo].some(v=>String(v??"").toLowerCase().includes(q))&&(!owedOnly||calcBal(r.total,r.amountPaid)>OWED_EPS));
   const totalRev=filtered.reduce((s,r)=>s+Number(r.total||0),0);
   const totalPaid=filtered.reduce((s,r)=>s+calcPaid(r.total,r.amountPaid),0),totalBal=filtered.reduce((s,r)=>s+calcBal(r.total,r.amountPaid),0);
   const allOwed=data.reduce((s,r)=>s+calcBal(r.total,r.amountPaid),0);
@@ -87,22 +109,22 @@ export function Bookings({ data, setData, toast, can }) {
 
   return (
     <div>
-      {confirmDelete&&<ConfirmModal title="Delete this booking?" message="The booking will be removed from the register. This can't be undone." onConfirm={del} onCancel={()=>setConfirmDelete(null)}/>}
+      {confirmDelete&&<ConfirmModal title="Delete this booking?" message={ticketOf(confirmDelete)?`Its ticket #${ticketOf(confirmDelete).ticketNo} will be deleted too. This can't be undone.`:"The booking will be removed from the register. This can't be undone."} onConfirm={del} onCancel={()=>setConfirmDelete(null)}/>}
       <PageHead title="Bookings" meta={<><strong>{data.length}</strong> {data.length===1?"booking":"bookings"}, <strong>{usd(allOwed)}</strong> still owed</>}>
-        <RegisterTools search={search} setSearch={setSearch} placeholder="Search passenger, booking, phone or city" owedOnly={owedOnly} setOwedOnly={setOwedOnly} onNew={openNew} newLabel="New booking" canCreate={can("create")}/>
+        <RegisterTools search={search} setSearch={setSearch} placeholder="Search passenger, booking, ticket or city" owedOnly={owedOnly} setOwedOnly={setOwedOnly} onNew={openNew} newLabel="New booking" canCreate={can("create")}/>
       </PageHead>
 
       {filtered.length===0 ? (
-        <RegisterEmpty icon="booking" filtered={data.length>0} title="No bookings yet" body="Book a flight for a passenger and track the fare and payment here."
+        <RegisterEmpty icon="booking" filtered={data.length>0} title="No bookings yet" body="Book a flight for a passenger. Their ticket is issued automatically."
           action={can("create")&&<button type="button" className="btn btn-primary" onClick={openNew}><Icon name="plus" size={16}/>New booking</button>}/>
       ) : (
         <div className="panel"><div className="table-wrap register"><table>
           <thead><tr><th className="c-ph">Booking</th><th>Passenger</th><th className="c-ph">Route</th><th className="c-lo">Class</th><th className="c-ph">Departs</th><th className="r c-lo">Fare</th><th className="r c-lo">Taxes</th><th className="r c-ph">Total (USD)</th><th className="r c-ph">Paid</th><th className="r">Balance<span className="s-ph"> (USD)</span></th><th className="c-ph">Status</th><th className="r"><span className="sr-only">Actions</span></th></tr></thead>
-          <tbody>{filtered.map(r=>{const bal=calcBal(r.total,r.amountPaid);return(
-            <tr key={r.id}>
-              <td className="c-ph"><TagId>{r.bookingId||"—"}</TagId></td>
+          <tbody>{filtered.map(r=>{const bal=calcBal(r.total,r.amountPaid),ticket=ticketOf(r.id);return(
+            <tr key={r.id} data-row={r.id}>
+              <td className="c-ph"><TagId>{r.bookingId||"—"}</TagId>{ticket&&<div className="who-sub">Ticket #{ticket.ticketNo}</div>}</td>
               <td><div className="who">{r.passengerName||"—"}</div><div className="who-sub">{r.phone}</div>
-                <div className="s-ph"><div className="who-sub">{r.from||"—"} to {r.to||"—"}{r.seatClass?`, ${r.seatClass.toLowerCase()}`:""}</div><div className="who-sub">{niceDate(r.departureDate)}{r.departureTime?`, ${r.departureTime}`:""}</div><div className="tag-row"><TagId>{r.bookingId||"—"}</TagId><StatusPill status={r.status}/></div></div></td>
+                <div className="s-ph"><div className="who-sub">{r.from||"—"} to {r.to||"—"}{r.seatClass?`, ${r.seatClass.toLowerCase()}`:""}</div><div className="who-sub">{niceDate(r.departureDate)}{r.departureTime?`, ${r.departureTime}`:""}</div><div className="tag-row"><TagId>{r.bookingId||"—"}</TagId><StatusPill status={r.status}/>{ticket&&<span className="who-sub">Ticket #{ticket.ticketNo}</span>}</div></div></td>
               <td className="c-ph"><Route from={r.from} to={r.to}/>{r.seatClass&&<div className="who-sub s-lo">{r.seatClass}</div>}</td>
               <td className="c-lo">{r.seatClass||"—"}</td>
               <td className="date c-ph">{niceDate(r.departureDate)}{r.departureTime&&<div className="who-sub">{r.departureTime}</div>}</td>
@@ -112,7 +134,7 @@ export function Bookings({ data, setData, toast, can }) {
               <td className="r amt c-ph">{fmt(calcPaid(r.total,r.amountPaid))}</td>
               <td className={`r amt ${bal>OWED_EPS?"owed":"settled"}`}>{bal>OWED_EPS?fmt(bal):"Paid"}<div className="who-sub s-ph">{bal>OWED_EPS?"of ":""}{fmt(r.total)}</div></td>
               <td className="c-ph"><StatusPill status={r.status}/></td>
-              <td><RowActions label={`booking ${r.bookingId}`} onEdit={()=>openEdit(r)} onDelete={()=>setConfirmDelete(r.id)} can={can}/></td>
+              <td><RowActions label={`booking ${r.bookingId}`} onPrint={ticket?()=>printInNewWindow(buildTicketHTML(ticket)):undefined} onEdit={()=>openEdit(r)} onDelete={()=>setConfirmDelete(r.id)} can={can}/></td>
             </tr>);})}</tbody>
           <tfoot><tr><td colSpan={3}>Total{filtered.length!==data.length?` of ${filtered.length} shown`:""}</td><td className="c-lo"/><td/><td className="c-lo" colSpan={2}/><td className="r">{fmt(totalRev)}</td><td className="r">{fmt(totalPaid)}</td><td className="r" style={totalBal>OWED_EPS?{color:"var(--owed)"}:undefined}>{fmt(totalBal)}</td><td colSpan={2}/></tr></tfoot>
         </table></div>
@@ -121,7 +143,7 @@ export function Bookings({ data, setData, toast, can }) {
 
       {showForm&&(
         <Drawer title={editing?`Edit booking ${form.bookingId||""}`:"New booking"} onClose={close}
-          footer={<><PaySummary cur="$" amount={form.total} amountPaid={form.amountPaid}/><span className="spacer"/><button type="button" className="btn btn-secondary" onClick={close}>Cancel</button><SaveButton saving={saving} label={editing?"Save changes":"Create booking"} form="booking-form"/></>}>
+          footer={<><PaySummary cur="$" amount={form.total} amountPaid={form.amountPaid}/><span className="spacer"/><button type="button" className="btn btn-secondary" onClick={close}>Cancel</button><SaveButton saving={saving} label={editing?"Save changes":"Book and issue ticket"} form="booking-form"/></>}>
           <form id="booking-form" onSubmit={submit} noValidate>
             <ErrorSummary errors={errors}/>
             <fieldset className="fieldset"><legend>Passenger</legend><div className="fields">
@@ -137,7 +159,9 @@ export function Bookings({ data, setData, toast, can }) {
               <Field id="b-flight" label="Flight number"><input {...ctl("b-flight")} {...f("flightNo")}/></Field>
               <Field id="b-class" label="Seat class"><select {...ctl("b-class",null,"select")} {...f("seatClass")}>{["Economy","Business","First Class"].map(o=><option key={o}>{o}</option>)}</select></Field>
               <Field id="b-depdate" label="Departure date" error={errors.departureDate}><input {...ctl("b-depdate",errors.departureDate)} type="date" {...f("departureDate")}/></Field>
-              <Field id="b-deptime" label="Departure time"><input {...ctl("b-deptime")} type="time" {...f("departureTime")}/></Field>
+              <Field id="b-checkin" label="Check-in"><input {...ctl("b-checkin")} type="time" {...f("checkInTime")}/></Field>
+              <Field id="b-deptime" label="Departure time" error={errors.departureTime}><input {...ctl("b-deptime",errors.departureTime)} type="time" {...f("departureTime")}/></Field>
+              <Field id="b-arr" label="Arrival" error={errors.arrivalTime}><input {...ctl("b-arr",errors.arrivalTime)} type="time" {...f("arrivalTime")}/></Field>
               <Field id="b-kg" label="Luggage (kg)" error={errors.luggageKg}><input {...ctl("b-kg",errors.luggageKg)} type="number" min="0" inputMode="decimal" onKeyDown={blockSci} {...f("luggageKg")}/></Field>
             </div></fieldset>
             <fieldset className="fieldset"><legend>Fare and payment</legend><div className="fields">
@@ -145,7 +169,8 @@ export function Bookings({ data, setData, toast, can }) {
               <Field id="b-tax" label="Taxes (USD)" error={errors.taxes}><input {...ctl("b-tax",errors.taxes)} type="number" min="0" inputMode="decimal" onKeyDown={blockSci} {...f("taxes")}/></Field>
               <Field id="b-total" label="Total (USD)" hint="Fare plus taxes"><input {...ctl("b-total")} value={fmt(form.total)} readOnly/></Field>
               <Field id="b-paid" label="Amount paid (USD)" error={errors.amountPaid} hint="Leave blank if paid in full"><input {...ctl("b-paid",errors.amountPaid)} type="number" min="0" inputMode="decimal" onKeyDown={blockSci} {...f("amountPaid")}/></Field>
-              <Field id="b-status" label="Status" span><select {...ctl("b-status",null,"select")} {...f("status")}>{["Booked","Confirmed","Cancelled","Pending"].map(o=><option key={o}>{o}</option>)}</select></Field>
+              <Field id="b-remarks" label="Remarks"><input {...ctl("b-remarks")} {...f("remarks")}/></Field>
+              <Field id="b-status" label="Status"><select {...ctl("b-status",null,"select")} {...f("status")}>{["Booked","Confirmed","Cancelled","Pending"].map(o=><option key={o}>{o}</option>)}</select></Field>
             </div></fieldset>
           </form>
         </Drawer>
