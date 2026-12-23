@@ -253,7 +253,7 @@ export function Transfers({ data, setData, toast, can, missing }) {
             <ErrorSummary errors={errors}/>
             {locked&&<div className="notice"><strong>This transfer is {form.status.toLowerCase()}.</strong> It is the record of the money, so only the remarks can be changed.</div>}
             <fieldset className="fieldset" disabled={locked}><legend>Sender</legend><div className="fields">
-              <Field id="tr-sname" label="Name" required error={errors.senderName} span><input {...ctl("tr-sname",errors.senderName)} autoComplete="off" {...f("senderName")}/></Field>
+              <Field id="tr-sname" label="Name" required error={errors.senderName} span><input {...ctl("tr-sname",errors.senderName)} list="customer-names" autoComplete="off" {...f("senderName")}/></Field>
               <Field id="tr-sphone" label="Phone" error={errors.senderPhone}><input {...ctl("tr-sphone",errors.senderPhone)} type="tel" {...f("senderPhone")}/></Field>
               <Field id="tr-soffice" label="Sending office" required error={errors.senderOffice}><input {...ctl("tr-soffice",errors.senderOffice)} list="offices" {...f("senderOffice")}/></Field>
               <Field id="tr-date" label="Date" required error={errors.date}><input {...ctl("tr-date",errors.date)} type="date" {...f("date")}/></Field>

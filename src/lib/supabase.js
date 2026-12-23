@@ -77,6 +77,7 @@ export async function sbFail(res) {
   let message = text, code;
   try { const body = JSON.parse(text); code = body.code; message = [body.message, body.details].filter(Boolean).join(" ") || text; } catch { /* not JSON */ }
   if (/_amounts_check/.test(message)) message = "The amounts don't add up: nothing can be negative, and the amount paid can't be more than the amount due.";
+  if (/invoices_(cargo|booking|ticket)_fkey/.test(message)) message = "it has an invoice, so it has to be kept. A booking can be cancelled instead, and a mistake in a record can be corrected by editing it.";
   throw Object.assign(new Error(message), { code });
 }
 

@@ -590,6 +590,20 @@ button.gsearch-end:hover { color: var(--ink); background: var(--surface-2); }
 .login-theme { position: absolute; top: 20px; right: 20px; }
 
 /* ── Invoice builder ──────────────────────────────────────── */
+.link-name { padding: 2px 0; font-weight: 600; color: var(--ink); text-align: left; text-decoration: underline; text-decoration-color: var(--rule); text-underline-offset: 3px; }
+.link-name:hover { text-decoration-color: currentColor; }
+.cust-facts { display: grid; grid-template-columns: repeat(3, 1fr); gap: 12px; margin: 0 0 12px; }
+.cust-facts dt { font-size: 12px; color: var(--ink-2); }
+.cust-facts dd { margin: 2px 0 0; font-weight: 700; font-variant-numeric: tabular-nums; overflow-wrap: anywhere; }
+.cust-facts .owed, .cust-list .owed { color: var(--owed); }
+.cust-list { list-style: none; margin: 12px 0 0; padding: 0; }
+.cust-list li { display: flex; justify-content: space-between; gap: 16px; padding: 10px 0; border-top: 1px solid var(--rule); font-variant-numeric: tabular-nums; }
+.cust-list .r { text-align: right; flex-shrink: 0; }
+.cust-list .who-sub { white-space: normal; max-width: none; }
+.cust-merge { margin-top: 16px; padding-top: 16px; border-top: 1px solid var(--rule); }
+.cust-merge label { font-weight: 600; }
+.cust-merge-row { display: flex; gap: 8px; margin-top: 8px; }
+.cust-merge-row .select { flex: 1; min-width: 0; }
 .inv-issued { margin-top: 20px; }
 .inv-issued-head { display: flex; align-items: center; justify-content: space-between; flex-wrap: wrap; gap: 12px; padding: 16px 18px; border-bottom: 1px solid var(--rule); }
 .inv-issued-head h2 { font-size: 17px; font-weight: 700; }

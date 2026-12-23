@@ -38,13 +38,14 @@ export const Icon = ({ name, size=20 }) => {
 };
 
 
-export function Drawer({ title, onClose, footer, children }) {
+const FIRST_FIELD = ".drawer-body input:not([readonly]):not(:disabled), .drawer-body select:not(:disabled)";
+export function Drawer({ title, onClose, footer, focus = FIRST_FIELD, children }) {
   // Once something has been typed, Esc, the X or a click outside asks before
   // throwing it away. The form's own Cancel button closes straight away.
   const typed = useRef(false);
   const [asking, setAsking] = useState(false);
   const leave = () => { if (asking) return; if (typed.current) setAsking(true); else onClose(); };
-  const ref = useDialog(leave, ".drawer-body input:not([readonly]):not(:disabled), .drawer-body select:not(:disabled)");
+  const ref = useDialog(leave, focus);
   return (
     <div className="scrim" onMouseDown={e => e.target === e.currentTarget && leave()}>
       {asking && <ConfirmModal title="Discard what you typed?" message="This form hasn't been saved." confirmLabel="Discard" cancelLabel="Keep editing" onConfirm={onClose} onCancel={() => setAsking(false)}/>}

@@ -12,9 +12,9 @@ import { sb, searchTerm } from "../lib/supabase";
 ══════════════════════════════════════════════ */
 const REGISTERS = [
   { id:"", label:"All" }, { id:"cargo", label:"Cargo" }, { id:"bookings", label:"Bookings" },
-  { id:"tickets", label:"Older tickets" }, { id:"flights", label:"Flights" }, { id:"transfers", label:"Transfers" },
+  { id:"tickets", label:"Older tickets" }, { id:"flights", label:"Flights" }, { id:"transfers", label:"Transfers" }, { id:"customers", label:"Customers" },
 ];
-const KIND = { cargo:"Cargo", bookings:"Booking", tickets:"Ticket", flights:"Flight", transfers:"Transfer" };
+const KIND = { cargo:"Cargo", bookings:"Booking", tickets:"Ticket", flights:"Flight", transfers:"Transfer", customers:"Customer" };
 const TONE = { added:"paid", changed:"info", deleted:"owed" };
 const PAGE = 50;
 

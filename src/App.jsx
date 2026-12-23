@@ -2,6 +2,7 @@ import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { GlobalSearch } from "./components/GlobalSearch";
 import { PasswordDialog } from "./components/PasswordDialog";
 import { Icon, Toast } from "./components/ui";
+import { customersOf } from "./lib/customers";
 import { useIsMobile, useTheme } from "./lib/hooks";
 import { loadMotion } from "./lib/motion";
 import { counted, fromDB, ownMoney } from "./lib/records";
@@ -9,6 +10,7 @@ import { auth, clearSession, getSession, refreshSession, saveSession, sb } from 
 import { TRANSFER_COLUMNS, transferFromDB } from "./lib/transfers";
 import { Bookings } from "./pages/Bookings";
 import { CargoRegister } from "./pages/Cargo";
+import { Customers } from "./pages/Customers";
 import { Dashboard } from "./pages/Dashboard";
 import { History } from "./pages/History";
 import { Invoice } from "./pages/Invoices";
@@ -32,6 +34,7 @@ const NAV = [
     { id:"bookings", label:"Bookings", icon:"booking" },
     { id:"flights", label:"Flights", icon:"plane" },
     { id:"transfers", label:"Transfers", icon:"transfer" },
+    { id:"customers", label:"Customers", icon:"users" },
   ]},
   { group:"Finance", items:[
     { id:"invoice", label:"Invoices", icon:"invoice" },
@@ -40,7 +43,7 @@ const NAV = [
   { group:"Admin", admin:true, items:[{ id:"users", label:"Users", icon:"users" }, { id:"history", label:"History", icon:"history" }] },
 ];
 
-const TITLES = { dashboard:"Dashboard", cargo:"Cargo", ticketing:"Tickets", bookings:"Bookings", flights:"Flights", transfers:"Transfers", invoice:"Invoices", reports:"Reports", users:"Users", history:"History" };
+const TITLES = { dashboard:"Dashboard", cargo:"Cargo", ticketing:"Tickets", bookings:"Bookings", flights:"Flights", transfers:"Transfers", customers:"Customers", invoice:"Invoices", reports:"Reports", users:"Users", history:"History" };
 
 const REFRESH_EVERY = 5 * 60 * 1000;   // while the page is in view
 const REFRESH_AFTER = 60 * 1000;       // on coming back to it
@@ -65,6 +68,10 @@ export default function App() {
   const countedBookings = useMemo(()=>counted(bookings),[bookings]);
   const [transfers,setTransfers]= useState([]);
   const [transfersMissing,setTransfersMissing]= useState(false);
+  const [knownCustomers,setKnownCustomers]= useState({});   // id: name
+  // Suggested in the forms, so the same person is spelled the same way
+  const customerNames = useMemo(()=>[...new Set(customersOf({cargo,tickets,bookings,transfers},knownCustomers).map(c=>c.name))],[cargo,tickets,bookings,transfers,knownCustomers]);
+  const customerMerged = (keep,gone) => [setCargo,setTickets,setBookings,setTransfers].forEach(set=>local(set)(list=>list.map(r=>r.customerId===gone?{...r,customerId:keep}:r)));
   const [flights,setFlights]= useState([]);
   const [flightsMissing,setFlightsMissing]= useState(false);
   const [flightsError,setFlightsError]= useState("");
@@ -126,7 +133,7 @@ export default function App() {
   const local = set => v => { edits.current++; set(v); };
 
   const fetchAll = useCallback(async () => {
-    const [c,t,b,tr,fl] = await Promise.all([
+    const [c,t,b,tr,fl,cu] = await Promise.all([
       sb.select("cargo").then(r=>r.map(fromDB.cargo)),
       sb.select("tickets").then(r=>r.map(fromDB.tickets)),
       sb.select("bookings").then(r=>r.map(fromDB.bookings)),
@@ -135,11 +142,13 @@ export default function App() {
       sb.select("transfers",TRANSFER_COLUMNS).then(r=>({ rows:r.map(transferFromDB) }), e=>({ error:e })),
       // Flights are loaded on their own too (supabase/flights.sql).
       sb.select("flights").then(r=>({ rows:r.map(flightFromDB) }), e=>({ error:e })),
+      // Only for the name a customer goes by; without it the latest spelling is shown.
+      sb.select("customers","id,name").then(r=>Object.fromEntries(r.map(x=>[x.id,x.name])), ()=>({})),
     ]);
     const missing = e => /PGRST205|42P01|does not exist|Could not find the table/.test(e.message);
     if (tr.error && !missing(tr.error)) throw tr.error;
     return () => {
-      setCargo(c); setTickets(t); setBookings(b);
+      setCargo(c); setTickets(t); setBookings(b); setKnownCustomers(cu);
       if (tr.rows) { setTransfers(tr.rows); setTransfersMissing(false); } else setTransfersMissing(true);
       if (fl.rows) { setFlights(fl.rows); setFlightsMissing(false); setFlightsError(""); }
       else if (missing(fl.error)) setFlightsMissing(true);
@@ -283,6 +292,7 @@ export default function App() {
               {page==="bookings"  && <Bookings      data={bookings} setData={local(setBookings)} tickets={tickets} setTickets={local(setTickets)} openId={bookingToOpen} toast={showToast} can={can}/>}
               {page==="flights"   && <Flights flights={flights} cargo={cargo} tickets={countedTickets} bookings={countedBookings} setFlights={local(setFlights)} setCargo={local(setCargo)} setTickets={local(setTickets)} setBookings={local(setBookings)} toast={showToast} can={can} missing={flightsMissing} loadError={flightsError} userName={session.fullName}/>}
               {page==="transfers" && <Transfers     data={transfers} setData={local(setTransfers)} toast={showToast} can={can} missing={transfersMissing}/>}
+              {page==="customers" && <Customers cargo={cargo} tickets={tickets} bookings={bookings} transfers={transfers} known={knownCustomers} onMerged={customerMerged} toast={showToast} can={can}/>}
               {page==="invoice"   && <Invoice cargo={cargo} tickets={countedTickets} bookings={countedBookings} toast={showToast} can={can}/>}
               {page==="reports"   && <Reports cargo={cargo} tickets={paidTickets} bookings={bookings} transfers={transfers} transfersMissing={transfersMissing} flights={flights} flightsMissing={flightsMissing} flightsError={flightsError} userName={session.fullName}/>}
               {page==="users"     && isAdmin && <UserManagement session={session} toast={showToast}/>}
@@ -291,6 +301,7 @@ export default function App() {
           )}
         </main>
       </div>
+      <datalist id="customer-names">{customerNames.map(n=><option key={n} value={n}/>)}</datalist>
       {changingPassword && <PasswordDialog own title="Change your password" onClose={()=>setChangingPassword(false)}
         onSave={async (next,current)=>{ await auth.changePassword(session.email,current,next); setChangingPassword(false); showToast("Password changed","success"); }}/>}
       {toast && <Toast key={toast.key} msg={toast.msg} type={toast.type} onClose={closeToast}/>}

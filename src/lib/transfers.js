@@ -53,7 +53,7 @@ export const TRANSFER_COLUMNS = [
   "receiver_name", "receiver_phone", "receiver_office", "amount_sent", "sent_currency",
   "fee", "rate", "payout_amount", "payout_currency", "amount_paid", "status",
   "paid_out_at", "paid_out_by", "collector_name", "collector_id", "remarks", "created_at",
-  "received_by", "updated_at",
+  "received_by", "updated_at", "customer_id",
 ].join(",");
 
 // Paid-out and refunded transfers are kept as the record of the money
@@ -67,7 +67,7 @@ export const transferFromDB = r => ({
   payoutAmount: r.payout_amount, payoutCurrency: r.payout_currency, amountPaid: r.amount_paid,
   pickupCode: r.pickup_code, status: r.status, paidOutAt: r.paid_out_at, paidOutBy: r.paid_out_by,
   collectorName: r.collector_name, collectorId: r.collector_id, remarks: r.remarks,
-  receivedBy: r.received_by, updatedAt: r.updated_at,
+  receivedBy: r.received_by, updatedAt: r.updated_at, customerId: r.customer_id ?? null,
 });
 
 // received_by is never sent: the database fills it in from the signed-in user.

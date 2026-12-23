@@ -60,7 +60,8 @@ export function UserManagement({ session, toast }) {
 
   const validate = () => {
     const e = V.run([
-      ["full_name", () => V.required(form.full_name), () => V.minLen(form.full_name, 2)],
+      ["full_name", () => V.required(form.full_name), () => V.minLen(form.full_name, 2),
+        () => users.some(u => (u.full_name || "").trim().toLowerCase() === form.full_name.trim().toLowerCase()) ? "Someone already has this name. Add another name so you can tell them apart" : null],
       ["email",     () => V.email(form.email)],
       ["password",  () => passwordRule(form.password)],
     ]);

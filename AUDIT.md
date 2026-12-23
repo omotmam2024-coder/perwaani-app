@@ -26,9 +26,11 @@ What was found and fixed:
 
 ## Database scripts
 
-All of these have been run on the live project. For a new database, run them in this order: `secure-writes.sql`, `ticket-booking-numbers.sql`, `transfers.sql`, `transfers-received-by.sql`, `invoices.sql`, `flights.sql`, `booking-tickets.sql`, `cargo-amount-paid.sql`, `audit-fixes.sql`. Then deploy `admin-users` (see its README). Don't re-run `booking-tickets.sql`, `transfers.sql` or `invoices.sql` on their own afterwards: `audit-fixes.sql` replaces some of their functions, so run it again last.
+All of these have been run on the live project. For a new database, run them in this order: `secure-writes.sql`, `ticket-booking-numbers.sql`, `transfers.sql`, `transfers-received-by.sql`, `invoices.sql`, `flights.sql`, `booking-tickets.sql`, `cargo-amount-paid.sql`, `audit-fixes.sql`, `relations.sql`. Then deploy `admin-users` (see its README). Later scripts replace functions from earlier ones. If you re-run one, re-run every script after it too.
 
-Still worth doing: switch on "Leaked password protection" under Authentication in Supabase, and test the live site once with an account of each role.
+`relations.sql` ties the tables together: a record with an invoice can't be deleted, statuses are limited to the app's choices, staff are linked to their accounts, and every payer is linked to a row in `customers`.
+
+Still worth doing: test the live site once with an account of each role.
 
 # First audit, 21 December 2026
 

@@ -145,7 +145,7 @@ export function Bookings({ data, setData, tickets, setTickets, openId, toast, ca
             <fieldset className="fieldset"><legend>Passenger</legend><div className="fields">
               <Field id="b-id" label="Booking ID" hint={editing?undefined:"Confirmed when saved; it can change if someone else saves first"}><input {...ctl("b-id")} value={editing?form.bookingId||"":getNextBookingId()} readOnly/></Field>
               <Field id="b-date" label="Booking date" required error={errors.bookingDate}><input {...ctl("b-date",errors.bookingDate)} type="date" {...f("bookingDate")}/></Field>
-              <Field id="b-name" label="Passenger name" required error={errors.passengerName}><input {...ctl("b-name",errors.passengerName)} autoComplete="off" {...f("passengerName")}/></Field>
+              <Field id="b-name" label="Passenger name" required error={errors.passengerName}><input {...ctl("b-name",errors.passengerName)} list="customer-names" autoComplete="off" {...f("passengerName")}/></Field>
               <Field id="b-phone" label="Phone" error={errors.phone}><input {...ctl("b-phone",errors.phone)} type="tel" {...f("phone")}/></Field>
               <Field id="b-passport" label="ID or passport number" span><input {...ctl("b-passport")} {...f("idPassport")}/></Field>
             </div></fieldset>

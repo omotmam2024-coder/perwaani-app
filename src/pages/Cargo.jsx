@@ -122,7 +122,7 @@ export function CargoRegister({ data, setData, toast, can }) {
               <Field id="c-price" label="Unit price (SSP)" error={errors.unitPrice} hint="Price × quantity fills in the amount" span><input {...ctl("c-price",errors.unitPrice)} type="number" min="0" inputMode="decimal" onKeyDown={blockSci} {...f("unitPrice")}/></Field>
             </div></fieldset>
             <fieldset className="fieldset"><legend>Sender</legend><div className="fields">
-              <Field id="c-sname" label="Name" required error={errors.senderName} span><input {...ctl("c-sname",errors.senderName)} autoComplete="off" {...f("senderName")}/></Field>
+              <Field id="c-sname" label="Name" required error={errors.senderName} span><input {...ctl("c-sname",errors.senderName)} list="customer-names" autoComplete="off" {...f("senderName")}/></Field>
               <Field id="c-sloc" label="Location"><input {...ctl("c-sloc")} {...f("senderLocation")}/></Field>
               <Field id="c-sphone" label="Phone" error={errors.senderContact}><input {...ctl("c-sphone",errors.senderContact)} type="tel" {...f("senderContact")}/></Field>
             </div></fieldset>
