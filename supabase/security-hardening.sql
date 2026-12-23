@@ -9,7 +9,7 @@
 --      goes through the admin-users function. Role changes are in the history.
 --   2. Looking up a transfer's pickup code is in the history.
 --      So is every wrong code, and 5 of them pause that payout for 15 minutes.
---   3. Transfers only take the app's three currencies.
+--   3. Transfers only take the app's three currencies, and start as Waiting.
 --   4. Every amount must be a real number (not NaN or Infinity).
 --   5. A table, function or counter added later starts closed to visitors.
 --
@@ -134,6 +134,22 @@ grant execute on function public.pay_out_transfer(text, text, text, text) to aut
 alter table public.transfers drop constraint if exists transfers_currency_check;
 alter table public.transfers add constraint transfers_currency_check
   check (sent_currency in ('SSP', 'ETB', 'USD') and payout_currency in ('SSP', 'ETB', 'USD'));
+
+-- A new transfer is always waiting for pickup. Without this, one could be
+-- recorded as already refunded or cancelled by going round the app.
+create or replace function public.transfers_start_waiting() returns trigger
+  language plpgsql set search_path = public
+as $$
+begin
+  if new.status is distinct from 'Waiting' then
+    raise exception 'A new transfer has to start as Waiting. Save it first, then change its status.';
+  end if;
+  return new;
+end $$;
+revoke all on function public.transfers_start_waiting() from public, anon, authenticated;
+drop trigger if exists transfers_start_waiting on public.transfers;
+create trigger transfers_start_waiting before insert on public.transfers
+  for each row execute function public.transfers_start_waiting();
 
 -- ── 4. Real amounts ── (NaN counts as larger than Infinity, so this refuses both)
 do $$

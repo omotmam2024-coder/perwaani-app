@@ -8,7 +8,7 @@ import { COMPANY_ADDRESS } from "../print/print";
 /* ══════════════════════════════════════════════
    LOGIN SCREEN
 ══════════════════════════════════════════════ */
-export function LoginScreen({ onLogin }) {
+export function LoginScreen({ onLogin, idleOut }) {
   const [email, setEmail]       = useState("");
   const [password, setPassword] = useState("");
   const [loading, setLoading]   = useState(false);
@@ -60,6 +60,7 @@ export function LoginScreen({ onLogin }) {
         <form className="login-form" onSubmit={submit} noValidate>
           <h1>Sign in</h1>
           <p className="lead">Use the account your administrator set up for you.</p>
+          {idleOut && !error && <div className="notice" role="status">You were signed out because the app wasn&rsquo;t used for 30 minutes.</div>}
           {error && <div className="login-error" role="alert">{error}</div>}
           <Field id="login-email" label="Email address">
             <input {...ctl("login-email")} type="email" autoComplete="username" placeholder="you@example.com" value={email} autoFocus onChange={e=>setEmail(e.target.value)}/>

@@ -2,9 +2,10 @@ import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { ErrorBoundary } from "./components/ErrorBoundary";
 import { GlobalSearch } from "./components/GlobalSearch";
 import { PasswordDialog } from "./components/PasswordDialog";
-import { Icon, Toast } from "./components/ui";
+import { ConfirmModal, Icon, Toast } from "./components/ui";
 import { customersOf } from "./lib/customers";
 import { useIsMobile, useTheme } from "./lib/hooks";
+import { idleTooLong, markActive, useIdle } from "./lib/idle";
 import { loadMotion } from "./lib/motion";
 import { counted, fromDB, ownMoney } from "./lib/records";
 import { auth, clearSession, getSession, refreshSession, saveSession, sb } from "./lib/supabase";
@@ -50,8 +51,19 @@ const REFRESH_EVERY = 5 * 60 * 1000;   // while the page is in view
 const REFRESH_AFTER = 60 * 1000;       // on coming back to it
 
 
+// The saved sign-in, unless the app has been left unused for too long
+function openSession() {
+  const session = getSession();
+  if (!session || !idleTooLong()) return { session, idle: false };
+  clearSession();
+  auth.signOut(session).catch(()=>{});
+  return { session: null, idle: true };
+}
+
 export default function App() {
-  const [session, setSession] = useState(()=>getSession());
+  const [opened] = useState(openSession);
+  const [session, setSession] = useState(opened.session);
+  const [idleOut, setIdleOut] = useState(opened.idle);   // signed out for not using it
   const [wanted,setPage]        = useState("dashboard");
   const isMobile              = useIsMobile(768);
   const [theme, toggleTheme]  = useTheme();
@@ -110,13 +122,15 @@ export default function App() {
     return action==="view";
   };
 
-  const handleLogin  = (s) => { setSession(s); };
-  const handleLogout = async () => {
+  const handleLogin  = (s) => { markActive(); setIdleOut(false); setSession(s); };
+  const handleLogout = async (idle) => {
+    setIdleOut(idle === true);
     // Signed out here at once, even with no connection
     const last = getSession() || session;
     clearSession(); setSession(null);
     if (last) await auth.signOut(last).catch(()=>{});
   };
+  const idle = useIdle(!!session, () => handleLogout(true));
 
   const handleMenuToggle = () => isMobile ? setMobileSideOpen(p => !p) : setSideExpanded(p => !p);
   useEffect(() => { if (!isMobile) setMobileSideOpen(false); }, [isMobile]);
@@ -137,7 +151,7 @@ export default function App() {
     const onStorage = e => {
       if (e.key !== "pw_session" && e.key !== null) return;
       const now = getSession();
-      if (!now) setSession(null);
+      if (!now) { setIdleOut(idleTooLong()); setSession(null); }
       else if (now.userId !== userId) window.location.reload();
     };
     window.addEventListener("storage", onStorage);
@@ -229,7 +243,7 @@ export default function App() {
   const page = session?.role !== "admin" && (wanted === "users" || wanted === "history") ? "dashboard" : wanted;
   useEffect(() => { document.title = session ? `${TITLES[page] || "Perwaani"} | Perwaani` : "Sign in | Perwaani"; }, [page, session]);
 
-  if (!session) return <LoginScreen onLogin={handleLogin}/>;
+  if (!session) return <LoginScreen onLogin={handleLogin} idleOut={idleOut}/>;
 
   const isAdmin = session.role==="admin";
   const navigate = id => { setBookingToOpen(null); setPage(id); if (isMobile) setMobileSideOpen(false); };
@@ -325,6 +339,8 @@ export default function App() {
       <datalist id="customer-names">{customerNames.map(n=><option key={n} value={n}/>)}</datalist>
       {changingPassword && <PasswordDialog own title="Change your password" onClose={()=>setChangingPassword(false)}
         onSave={async (next,current)=>{ await auth.changePassword(session.email,current,next); setChangingPassword(false); showToast("Password changed","success"); }}/>}
+      {idle.warning && <ConfirmModal title="Are you still there?" message="You'll be signed out in about 2 minutes because the app isn't being used. Anything typed but not saved will be lost."
+        confirmLabel="Sign out now" cancelLabel="Stay signed in" icon="logout" onConfirm={()=>handleLogout()} onCancel={idle.stay}/>}
       {toast && <Toast key={toast.key} msg={toast.msg} type={toast.type} onClose={closeToast}/>}
     </div>
   );

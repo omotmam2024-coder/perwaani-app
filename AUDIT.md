@@ -30,7 +30,9 @@ All of these have been run on the live project. For a new database, run them in 
 
 `relations.sql` ties the tables together: a record with an invoice can't be deleted, statuses are limited to the app's choices, staff are linked to their accounts, and every payer is linked to a row in `customers`.
 
-`security-hardening.sql` limits what the app may do to user accounts, records role changes, pickup code look-ups and wrong pickup codes in the history, pauses a payout for 15 minutes after 5 wrong codes, and closes new tables to visitors by default.
+`security-hardening.sql` limits what the app may do to user accounts, records role changes, pickup code look-ups and wrong pickup codes in the history, pauses a payout for 15 minutes after 5 wrong codes, makes every new transfer start as Waiting, and closes new tables to visitors by default.
+
+The app signs people out after 30 minutes without use (`src/lib/idle.js`).
 
 Still worth doing: test the live site once with an account of each role.
 
