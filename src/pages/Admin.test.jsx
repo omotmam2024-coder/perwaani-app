@@ -11,7 +11,7 @@ import { sb } from "../lib/supabase";
 import { buildInvoiceHTML, printInNewWindow } from "../print/print";
 import { History, changesOf } from "./History";
 import { Invoice, invoiceFromDB } from "./Invoices";
-import { PayOutDialog, Transfers } from "./Transfers";
+import { PayOutDialog, Transfers, payoutError } from "./Transfers";
 import { UserManagement } from "./Users";
 
 beforeEach(() => vi.resetAllMocks());
@@ -108,4 +108,12 @@ test("a screen that fails shows a message, not a blank page", () => {
   render(<ErrorBoundary><Broken/></ErrorBoundary>);
   expect(screen.getByRole("alert")).toHaveTextContent("Your saved records are safe");
   quiet.mockRestore();
+});
+
+test("a wrong pickup code says how many tries are left, then how long to wait", () => {
+  expect(payoutError("wrong code, 4 left")).toContain("4 tries left");
+  expect(payoutError("wrong code, 1 left")).toContain("1 try left");
+  expect(payoutError("too many wrong codes, wait 15 min")).toContain("Try again in 15 minutes");
+  expect(payoutError("already closed")).toContain("no longer waiting");
+  expect(payoutError("something else")).toBe("something else");
 });

@@ -8,6 +8,7 @@
 --   1. User accounts: the app may only change a role. Adding and removing
 --      goes through the admin-users function. Role changes are in the history.
 --   2. Looking up a transfer's pickup code is in the history.
+--      So is every wrong code, and 5 of them pause that payout for 15 minutes.
 --   3. Transfers only take the app's three currencies.
 --   4. Every amount must be a real number (not NaN or Infinity).
 --   5. A table, function or counter added later starts closed to visitors.
@@ -27,7 +28,7 @@ alter table public.app_users alter column auth_id set not null, alter column rol
 
 alter table public.change_log drop constraint if exists change_log_action_check;
 alter table public.change_log add constraint change_log_action_check
-  check (action in ('added', 'changed', 'deleted', 'viewed'));
+  check (action in ('added', 'changed', 'deleted', 'viewed', 'refused'));
 
 create or replace function public.log_role_change() returns trigger
   language plpgsql security definer set search_path = public
@@ -63,6 +64,71 @@ begin
 end $$;
 revoke all on function public.transfer_pickup_code(text) from public, anon;
 grant execute on function public.transfer_pickup_code(text) to authenticated;
+
+-- Paying out: as in transfers.sql, plus the limit and log for wrong codes.
+-- A wrong code is answered with status 400 instead of "raise", because raising
+-- would also undo the line in the history. That needs a json result.
+drop function if exists public.pay_out_transfer(text, text, text, text);
+create function public.pay_out_transfer(
+  p_id text, p_code text, p_collector text, p_collector_id text
+) returns jsonb
+  language plpgsql volatile security definer set search_path = public
+as $$
+declare
+  max_wrong constant int := 5;
+  pause constant interval := interval '15 minutes';
+  t     public.transfers;
+  who   text;
+  wrong int;
+  since timestamptz;
+begin
+  if coalesce(public.app_role(), '') not in ('admin', 'manager', 'staff') then
+    raise exception 'not allowed' using errcode = '42501';
+  end if;
+
+  -- the lock makes tries on one transfer wait for each other, so none is missed
+  select * into t from public.transfers where id = p_id for update;
+  if not found then
+    raise exception 'not found';
+  end if;
+  if t.status <> 'Waiting' then
+    raise exception 'already closed';
+  end if;
+
+  select count(*), max(at) into wrong, since from public.change_log
+   where table_name = 'transfers' and record_id = t.id and action = 'refused' and at > clock_timestamp() - pause;
+  if wrong >= max_wrong then
+    raise exception 'too many wrong codes, wait % min', greatest(1, ceil(extract(epoch from since + pause - clock_timestamp()) / 60));
+  end if;
+
+  select full_name into who from public.app_users where auth_id = auth.uid() limit 1;
+
+  if t.pickup_code is distinct from trim(coalesce(p_code, '')) then
+    wrong := wrong + 1;
+    insert into public.change_log (at, user_id, user_name, action, table_name, record_id, label, new_values)
+    values (clock_timestamp(), auth.uid(), who, 'refused', 'transfers', t.id,
+            concat_ws(' ', t.ref, t.sender_name, 'to', t.receiver_name), jsonb_build_object('wrong_codes', wrong));
+    perform set_config('response.status', '400', true);
+    return jsonb_build_object('message', case when wrong >= max_wrong
+      then format('too many wrong codes, wait %s min', extract(epoch from pause)::int / 60)
+      else format('wrong code, %s left', max_wrong - wrong) end);
+  end if;
+
+  -- lets the guard trigger accept this one change (reset when the transaction ends)
+  perform set_config('perwaani.paying_out', 'on', true);
+  update public.transfers
+     set status         = 'Paid out',
+         paid_out_at    = now(),
+         paid_out_by    = coalesce(who, 'unknown'),
+         collector_name = nullif(trim(coalesce(p_collector, '')), ''),
+         collector_id   = nullif(trim(coalesce(p_collector_id, '')), '')
+   where id = p_id
+  returning * into t;
+
+  return to_jsonb(t);
+end $$;
+revoke all on function public.pay_out_transfer(text, text, text, text) from public, anon;
+grant execute on function public.pay_out_transfer(text, text, text, text) to authenticated;
 
 -- ── 3. Currencies ──
 alter table public.transfers drop constraint if exists transfers_currency_check;

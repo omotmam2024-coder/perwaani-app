@@ -24,12 +24,19 @@ export const perCurrency = (rows, curOf, amtOf) => {
 
 
 export const PAYOUT_ERRORS = [
-  [/wrong code/, "That pickup code doesn't match. Ask the receiver to check their receipt."],
+  [/too many wrong codes, wait (\d+) min/, m => `Too many wrong codes. Payouts for this transfer are paused. Try again in ${m[1]} ${m[1] === "1" ? "minute" : "minutes"}.`],
+  [/wrong code, (\d+) left/, m => `That pickup code doesn't match. Ask the receiver to check their receipt. ${m[1]} ${m[1] === "1" ? "try" : "tries"} left before payouts for this transfer are paused.`],
   [/already closed/, "This transfer is no longer waiting for pickup. Reload the page to see its status."],
   [/not found/, "This transfer no longer exists. Reload the page."],
 ];
 
-export const payoutError = msg => (PAYOUT_ERRORS.find(([re]) => re.test(msg)) || [null, msg])[1];
+export function payoutError(msg) {
+  for (const [re, says] of PAYOUT_ERRORS) {
+    const m = re.exec(msg);
+    if (m) return typeof says === "function" ? says(m) : says;
+  }
+  return msg;
+}
 
 
 export function PayOutDialog({ transfer: t, onClose, onPaid }) {

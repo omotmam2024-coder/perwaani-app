@@ -15,7 +15,7 @@ const REGISTERS = [
   { id:"tickets", label:"Older tickets" }, { id:"flights", label:"Flights" }, { id:"transfers", label:"Transfers" }, { id:"customers", label:"Customers" }, { id:"app_users", label:"Users" },
 ];
 const KIND = { cargo:"Cargo", bookings:"Booking", tickets:"Ticket", flights:"Flight", transfers:"Transfer", customers:"Customer", app_users:"User account" };
-const TONE = { added:"paid", changed:"info", deleted:"owed", viewed:"neutral" };
+const TONE = { added:"paid", changed:"info", deleted:"owed", viewed:"neutral", refused:"owed" };
 const PAGE = 50;
 
 // Column names in words; any other column reads as its own name ("sender_name" -> "Sender name")
@@ -46,6 +46,7 @@ const when = at => new Date(at).toLocaleString("en-GB", { day:"numeric", month:"
 
 function Changes({ row }) {
   if (row.action === "viewed") return <span className="who-sub">Looked up the pickup code</span>;
+  if (row.action === "refused") return <span className="who-sub">Wrong pickup code, try {row.new_values?.wrong_codes} of 5{row.new_values?.wrong_codes >= 5 && ". Payouts paused for 15 minutes"}</span>;
   const list = changesOf(row);
   const items = <ul className="hist-list">{list.map(c => <li key={c.k}><span>{fieldName(c.k)}</span> {c.from !== undefined && <><s>{c.from}</s> <span className="sr-only">changed to</span> </>}<b>{c.to}</b></li>)}</ul>;
   if (row.action === "changed" && list.length <= 4) return items;
