@@ -603,6 +603,15 @@ button.gsearch-end:hover { color: var(--ink); background: var(--surface-2); }
 .cust-list li { display: flex; justify-content: space-between; gap: 16px; padding: 10px 0; border-top: 1px solid var(--rule); font-variant-numeric: tabular-nums; }
 .cust-list .r { text-align: right; flex-shrink: 0; }
 .cust-list .who-sub { white-space: normal; max-width: none; }
+.wa-text { height: auto; min-height: 250px; padding: 10px 12px; line-height: 1.5; resize: vertical; }
+.wa-note { white-space: normal; max-width: none; margin-top: 6px; }
+.wa-search { margin: 10px 0 6px; }
+.wa-wait { margin-top: 8px; font-weight: 600; color: var(--owed); }
+.wa-list { list-style: none; margin: 8px 0 0; padding: 0; }
+.wa-list li { display: flex; align-items: center; justify-content: space-between; gap: 12px; padding: 10px 0; border-top: 1px solid var(--rule); overflow-wrap: anywhere; }
+.wa-list li > :last-child { flex-shrink: 0; }
+.wa-list .who-sub { white-space: normal; max-width: none; }
+.wa-list a.btn { text-decoration: none; }
 .cust-merge { margin-top: 16px; padding-top: 16px; border-top: 1px solid var(--rule); }
 .cust-merge label { font-weight: 600; }
 .cust-merge-row { display: flex; gap: 8px; margin-top: 8px; }

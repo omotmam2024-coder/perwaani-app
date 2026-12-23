@@ -26,6 +26,7 @@ export const Icon = ({ name, size=20 }) => {
     check:<svg {...p} strokeWidth={2.5}><polyline points="20 6 9 17 4 12"/></svg>,
     alert:<svg {...p}><circle cx="12" cy="12" r="10"/><line x1="12" y1="8" x2="12" y2="12"/><line x1="12" y1="16" x2="12.01" y2="16"/></svg>,
     info:<svg {...p}><circle cx="12" cy="12" r="10"/><line x1="12" y1="16" x2="12" y2="12"/><line x1="12" y1="8" x2="12.01" y2="8"/></svg>,
+    message:<svg {...p}><path d="M21 11.5a8.4 8.4 0 0 1-12.3 7.4L3 21l2.1-5.7A8.4 8.4 0 1 1 21 11.5z"/></svg>,
     logout:<svg {...p}><path d="M9 21H5a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2h4"/><polyline points="16 17 21 12 16 7"/><line x1="21" y1="12" x2="9" y2="12"/></svg>,
     key:<svg {...p}><circle cx="8" cy="15" r="4"/><path d="M10.8 12.2 20 3"/><path d="m16 7 3 3"/></svg>,
     history:<svg {...p}><path d="M3 12a9 9 0 1 0 3-6.7L3 8"/><polyline points="3 3 3 8 8 8"/><polyline points="12 7 12 12 15 14"/></svg>,
@@ -203,10 +204,11 @@ export const PhoneTotals = ({ label, billed, paid, owed, owes }) => (
 );
 
 
-export function RowActions({ label, onPrint, onEdit, onDelete, can }) {
+export function RowActions({ label, onPrint, onMessage, onEdit, onDelete, can }) {
   return (
     <div className="row-actions">
       {onPrint && <button type="button" className="icon-btn" onClick={onPrint} aria-label={`Print ${label}`} title="Print"><Icon name="print" size={16}/></button>}
+      {onMessage && <button type="button" className="icon-btn" onClick={onMessage} aria-label={`WhatsApp about ${label}`} title="WhatsApp"><Icon name="message" size={16}/></button>}
       <button type="button" className="icon-btn" onClick={onEdit} disabled={!can("edit")} aria-label={`Edit ${label}`} title="Edit"><Icon name="edit" size={16}/></button>
       {onDelete && <button type="button" className="icon-btn danger" onClick={onDelete} disabled={!can("delete")} aria-label={`Delete ${label}`} title="Delete"><Icon name="trash" size={16}/></button>}
     </div>

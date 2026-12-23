@@ -1,5 +1,6 @@
 import { useState } from "react";
 import { ConfirmModal, Drawer, ErrorSummary, Field, Icon, PageHead, PaySummary, PhoneTotals, RegisterEmpty, RegisterTools, Route, RowActions, SaveButton, StatusPill, TagId, ctl } from "../components/ui";
+import { MessagePanel } from "../components/MessagePanel";
 import { OWED_EPS, calcBal, calcPaid, fmt, niceDate, today, uid, usd } from "../lib/format";
 import { counted, fromDB, isCancelled, saveRecord, ticketForBooking, toDB } from "../lib/records";
 import { collapseRow, useRowFlash } from "../lib/motion";
@@ -20,6 +21,8 @@ export function Bookings({ data, setData, tickets, setTickets, openId, toast, ca
   const [confirmDelete,setConfirmDelete]=useState(null);
   const flash=useRowFlash();
   const [owedOnly,setOwedOnly]=useState(false);
+  const [messaging,setMessaging]=useState(null);   // "all", or the id of one booking
+  const person=r=>({id:r.id,name:r.passengerName,phone:r.phone,note:r.bookingId,booking:r.bookingId,from:r.from,to:r.to,date:r.departureDate||""});
   const emptyForm={bookingDate:today(),passengerName:"",phone:"",idPassport:"",from:"",to:"",flightNo:"",departureDate:"",departureTime:"",checkInTime:"",arrivalTime:"",remarks:"",seatClass:"Economy",luggageKg:"",fare:"",taxes:"",total:0,status:"Booked",amountPaid:""};
   const [form,setForm]=useState(opened||emptyForm),[errors,setErrors]=useState({});
   const set=(k,v)=>setForm(f=>{const nf={...f,[k]:v};if(k==="fare"||k==="taxes")nf.total=addUp(nf.fare,nf.taxes);return nf;});
@@ -106,8 +109,11 @@ export function Bookings({ data, setData, tickets, setTickets, openId, toast, ca
   return (
     <div>
       {confirmDelete&&<ConfirmModal title="Delete this booking?" message={ticketOf(confirmDelete)?`Its ticket #${ticketOf(confirmDelete).ticketNo} will be deleted too. This can't be undone.`:"The booking will be removed from the register. This can't be undone."} onConfirm={del} onCancel={()=>setConfirmDelete(null)}/>}
+      {messaging&&(()=>{const r=data.find(x=>x.id===messaging);return <MessagePanel kind="flight" one={!!r} people={r?[person(r)]:counted(data).map(person)}
+        start={r?{date:r.departureDate||"",time:r.departureTime||"",checkIn:r.checkInTime||""}:undefined} onClose={()=>setMessaging(null)}/>;})()}
       <PageHead title="Bookings" meta={<><strong>{data.length}</strong> {data.length===1?"booking":"bookings"}, <strong>{usd(allOwed)}</strong> still owed</>}>
         <RegisterTools search={search} setSearch={setSearch} placeholder="Search passenger, booking, ticket or city" owedOnly={owedOnly} setOwedOnly={setOwedOnly} onNew={openNew} newLabel="New booking" canCreate={can("create")}/>
+        {can("create")&&data.length>0&&<button type="button" className="btn btn-secondary" onClick={()=>setMessaging("all")}><Icon name="message" size={16}/>Message passengers</button>}
       </PageHead>
 
       {filtered.length===0 ? (
@@ -130,7 +136,7 @@ export function Bookings({ data, setData, tickets, setTickets, openId, toast, ca
               <td className="r amt c-ph">{fmt(calcPaid(r.total,r.amountPaid))}</td>
               <td className={`r amt ${bal>OWED_EPS?"owed":"settled"}`}>{bal>OWED_EPS?fmt(bal):off?"Cancelled":"Paid"}<div className="who-sub s-ph">{bal>OWED_EPS?"of ":""}{fmt(r.total)}</div></td>
               <td className="c-ph"><StatusPill status={r.status}/></td>
-              <td><RowActions label={`booking ${r.bookingId}`} onPrint={ticket?()=>printInNewWindow(buildTicketHTML(ticket)):undefined} onEdit={()=>openEdit(r)} onDelete={()=>setConfirmDelete(r.id)} can={can}/></td>
+              <td><RowActions label={`booking ${r.bookingId}`} onPrint={ticket?()=>printInNewWindow(buildTicketHTML(ticket)):undefined} onMessage={can("create")&&!off?()=>setMessaging(r.id):undefined} onEdit={()=>openEdit(r)} onDelete={()=>setConfirmDelete(r.id)} can={can}/></td>
             </tr>);})}</tbody>
           <tfoot><tr><td colSpan={3}>Total{filtered.length!==data.length?` of ${filtered.length} shown`:""}</td><td className="c-lo"/><td/><td className="c-lo" colSpan={2}/><td className="r">{fmt(totalRev)}</td><td className="r">{fmt(totalPaid)}</td><td className="r" style={totalBal>OWED_EPS?{color:"var(--owed)"}:undefined}>{fmt(totalBal)}</td><td colSpan={2}/></tr></tfoot>
         </table></div>

@@ -1,5 +1,6 @@
 import { useMemo, useState } from "react";
-import { ConfirmModal, Drawer, PageHead, RegisterEmpty, RegisterTools } from "../components/ui";
+import { MessagePanel } from "../components/MessagePanel";
+import { ConfirmModal, Drawer, Icon, PageHead, RegisterEmpty, RegisterTools } from "../components/ui";
 import { customersOf } from "../lib/customers";
 import { fmt, niceDate } from "../lib/format";
 import { sb } from "../lib/supabase";
@@ -20,6 +21,9 @@ export function Customers({ cargo, tickets, bookings, transfers, known, onMerged
   const q = search.trim().toLowerCase();
   const list = (owedOnly ? owing : all).filter(c => [c.name, ...c.names, ...c.entries.map(e => e.phone)].some(v => String(v ?? "").toLowerCase().includes(q)));
   const open = all.find(c => c.id === openId), twin = all.find(c => String(c.id) === other);
+  const [messaging, setMessaging] = useState(false);
+  const senders = all.filter(c => c.entries.some(e => e.kind === "Cargo"))
+    .map(c => ({ id: c.id, name: c.name, phone: c.phone, note: `${c.entries.length} ${c.entries.length === 1 ? "record" : "records"}` }));
   const show = id => { setOpenId(id); setOther(""); };
 
   const merge = async () => {
@@ -37,6 +41,7 @@ export function Customers({ cargo, tickets, bookings, transfers, known, onMerged
     <div>
       <PageHead title="Customers" meta={<><strong>{all.length}</strong> {all.length===1?"customer":"customers"}, <strong>{owing.length}</strong> still {owing.length===1?"owes":"owe"} money</>}>
         <RegisterTools search={search} setSearch={setSearch} placeholder="Search name or phone" owedOnly={owedOnly} setOwedOnly={setOwedOnly}/>
+        {can("create") && senders.length>0 && <button type="button" className="btn btn-secondary" onClick={()=>setMessaging(true)}><Icon name="message" size={16}/>Message customers</button>}
       </PageHead>
       {list.length===0 ? (
         <RegisterEmpty icon="users" filtered={all.length>0} title="No customers yet" body="People appear here by themselves when you receive their cargo, book their flight or send their money."/>
@@ -55,6 +60,8 @@ export function Customers({ cargo, tickets, bookings, transfers, known, onMerged
             </tr>))}</tbody>
         </table></div></div>
       )}
+
+      {messaging && <MessagePanel kind="cargo" people={senders} onClose={()=>setMessaging(false)}/>}
 
       {open && (
         <Drawer title={open.name} focus=".drawer-head button" onClose={()=>setOpenId(null)} footer={<><span className="spacer"/><button type="button" className="btn btn-secondary" onClick={()=>setOpenId(null)}>Close</button></>}>
