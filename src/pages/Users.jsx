@@ -1,6 +1,7 @@
 import { useCallback, useEffect, useState } from "react";
 import { ConfirmModal, Drawer, ErrorSummary, Field, Icon, PageHead, SaveButton, ctl } from "../components/ui";
-import { SUPABASE_KEY, SUPABASE_URL, changedRows } from "../lib/supabase";
+import { MIN_PASSWORD, PasswordDialog, passwordRule } from "../components/PasswordDialog";
+import { request, sb } from "../lib/supabase";
 import { V } from "../lib/validate";
 
 
@@ -24,15 +25,8 @@ export const roleLabel = r => (ROLES.find(x => x.id === r) || ROLES[3]).label;
 // uses the service-role key on the server.
 export const ADMIN_USERS_MISSING = "Adding and removing users needs the admin-users function. An administrator needs to deploy it: see supabase/functions/admin-users/README.md.";
 
-export async function callAdminUsers(token, body) {
-  let res;
-  try {
-    res = await fetch(`${SUPABASE_URL}/functions/v1/admin-users`, {
-      method: "POST",
-      headers: { "Content-Type": "application/json", "apikey": SUPABASE_KEY, "Authorization": `Bearer ${token}` },
-      body: JSON.stringify(body),
-    });
-  } catch { throw new Error("Couldn't reach Supabase. Check your connection and try again."); }
+export async function callAdminUsers(body) {
+  const res = await request("/functions/v1/admin-users", { method: "POST", body: JSON.stringify(body) });
   const data = await res.json().catch(() => ({}));
   if (res.status === 404 && !data.error) throw new Error(ADMIN_USERS_MISSING);
   if (!res.ok) throw new Error(data.error || data.message || data.msg || `The request failed (${res.status}).`);
@@ -44,25 +38,21 @@ export function UserManagement({ session, toast }) {
   const emptyUser = { email:"", full_name:"", password:"", role:"staff" };
   const [users, setUsers]       = useState([]);
   const [loading, setLoading]   = useState(true);
+  const [loadError, setLoadError] = useState("");
+  const [resetting, setResetting] = useState(null);
   const [showForm, setShowForm] = useState(false);
   const [saving, setSaving]     = useState(false);
   const [form, setForm]         = useState(emptyUser);
   const [errors, setErrors]     = useState({});
   const [confirmDelete, setConfirmDelete] = useState(null);
   const set = (k,v) => setForm(f=>({...f,[k]:v}));
-  const authHeaders = { "apikey": SUPABASE_KEY, "Authorization": `Bearer ${session.token}` };
 
   const loadUsers = useCallback(async () => {
-    setLoading(true);
-    try {
-      const res = await fetch(`${SUPABASE_URL}/rest/v1/app_users?select=*&order=created_at.desc`, {
-        headers: { "apikey": SUPABASE_KEY, "Authorization": `Bearer ${session.token}` },
-      });
-      const data = await res.json();
-      setUsers(Array.isArray(data) ? data : []);
-    } catch(e) { toast("Couldn't load users. Check your connection and reload the page.","error"); }
+    setLoading(true); setLoadError("");
+    try { setUsers(await sb.select("app_users")); }
+    catch(e) { setLoadError(e.message); }
     setLoading(false);
-  }, [session.token]); // eslint-disable-line react-hooks/exhaustive-deps
+  }, []);
 
   useEffect(()=>{ loadUsers(); },[loadUsers]);
 
@@ -72,7 +62,7 @@ export function UserManagement({ session, toast }) {
     const e = V.run([
       ["full_name", () => V.required(form.full_name), () => V.minLen(form.full_name, 2)],
       ["email",     () => V.email(form.email)],
-      ["password",  () => (!form.password || form.password.length < 6) ? "Use at least 6 characters" : null],
+      ["password",  () => passwordRule(form.password)],
     ]);
     setErrors(e);
     return Object.keys(e).length === 0;
@@ -85,7 +75,7 @@ export function UserManagement({ session, toast }) {
     try {
       // The admin-users Edge Function creates the login and the profile on the
       // server, so public sign-up can stay switched off in Supabase.
-      await callAdminUsers(session.token, { action: "create", email: form.email.trim(), full_name: form.full_name.trim(), password: form.password, role: form.role });
+      await callAdminUsers({ action: "create", email: form.email.trim(), full_name: form.full_name.trim(), password: form.password, role: form.role });
       toast(`${form.full_name.trim()} added. They can sign in now.`, "success");
       closeForm();
       loadUsers();
@@ -97,12 +87,7 @@ export function UserManagement({ session, toast }) {
 
   const changeRole = async (userId, newRole) => {
     try {
-      const res = await fetch(`${SUPABASE_URL}/rest/v1/app_users?id=eq.${userId}`, {
-        method: "PATCH",
-        headers: { "Content-Type":"application/json", ...authHeaders, "Prefer":"return=representation" },
-        body: JSON.stringify({ role: newRole }),
-      });
-      await changedRows(res);
+      await sb.update("app_users", userId, { role: newRole });
       setUsers(u => u.map(x => x.id===userId ? {...x, role:newRole} : x));
       toast(`Role changed to ${roleLabel(newRole)}`,"success");
     } catch(e) { toast("Couldn't change the role: "+e.message,"error"); }
@@ -113,7 +98,7 @@ export function UserManagement({ session, toast }) {
     setConfirmDelete(null);
     try {
       // Removes the profile and the login itself, so they can't sign in at all
-      const out = await callAdminUsers(session.token, { action: "delete", id: u.id });
+      const out = await callAdminUsers({ action: "delete", id: u.id });
       toast(out.warning || "User removed", out.warning ? "info" : "success");
       loadUsers();
     } catch(e) { toast("Couldn't remove the user: "+e.message,"error"); }
@@ -130,12 +115,17 @@ export function UserManagement({ session, toast }) {
           onCancel={() => setConfirmDelete(null)}
         />
       )}
-      <PageHead title="Users" meta={<><strong>{users.length}</strong> {users.length===1?"person has":"people have"} access</>}>
+      {resetting && <PasswordDialog title={`Reset password for ${resetting.full_name||resetting.email}`} note="Their old password stops working. Give them the new one privately and ask them to change it after signing in."
+        onClose={()=>setResetting(null)}
+        onSave={async password=>{ await callAdminUsers({ action:"reset_password", id:resetting.id, password }); setResetting(null); toast("Password reset","success"); }}/>}
+      <PageHead title="Users" meta={loading||loadError?"People who can sign in":<><strong>{users.length}</strong> {users.length===1?"person has":"people have"} access</>}>
         <button type="button" className="btn btn-primary" onClick={()=>setShowForm(true)}><Icon name="plus" size={16}/>Add user</button>
       </PageHead>
       <div className="panel">
-        {loading ? <div className="loading"><span className="spinner"/></div> : (
-          <div className="table-wrap"><table>
+        {loading ? <div className="loading"><span className="spinner"/></div> : loadError ? (
+          <div className="empty" role="alert"><Icon name="alert" size={44}/><h3>Couldn&rsquo;t load users</h3><p>{loadError}</p><button type="button" className="btn btn-secondary" onClick={loadUsers}>Try again</button></div>
+        ) : (
+          <div className="table-wrap"><table className="folds">
             <thead><tr><th>Name</th><th className="c-ph">Email</th><th>Role</th><th className="r"><span className="sr-only">Actions</span></th></tr></thead>
             <tbody>
               {users.map(u=>{
@@ -146,13 +136,14 @@ export function UserManagement({ session, toast }) {
                     <td className="muted c-ph">{u.email}</td>
                     <td>
                       {self ? <span className={`pill ${ROLE_TONE[u.role]||"neutral"}`}>{roleLabel(u.role)}</span> : (
-                        <select className="select" style={{width:140,minHeight:34}} value={u.role} aria-label={`Role for ${u.full_name||u.email}`} onChange={e=>changeRole(u.id,e.target.value)}>
+                        <select className="select" style={{width:"100%",minWidth:104,maxWidth:140,minHeight:34}} value={u.role} aria-label={`Role for ${u.full_name||u.email}`} onChange={e=>changeRole(u.id,e.target.value)}>
                           {ROLES.map(r=><option key={r.id} value={r.id}>{r.label}</option>)}
                         </select>
                       )}
                     </td>
                     <td>
                       <div className="row-actions">
+                        <button type="button" className="icon-btn" onClick={()=>setResetting(u)} disabled={self} aria-label={`Reset password for ${u.full_name||u.email}`} title={self?"Use Change password in the menu":"Reset password"}><Icon name="key" size={16}/></button>
                         <button type="button" className="icon-btn danger" onClick={()=>setConfirmDelete(u)} disabled={self} aria-label={`Remove ${u.full_name||u.email}`} title={self?"You can't remove yourself":"Remove"}><Icon name="trash" size={16}/></button>
                       </div>
                     </td>
@@ -170,9 +161,6 @@ export function UserManagement({ session, toast }) {
       {showForm && (
         <Drawer title="Add a user" onClose={closeForm} footer={<><span className="spacer"/><button type="button" className="btn btn-secondary" onClick={closeForm}>Cancel</button><SaveButton saving={saving} label="Add user" form="user-form"/></>}>
           <form id="user-form" onSubmit={createUser} noValidate>
-            <div className="notice">
-              <strong>Before you add someone:</strong> in Supabase, open Authentication, then Settings, and turn off &ldquo;Enable email confirmations&rdquo;. Otherwise the new account can&rsquo;t sign in.
-            </div>
             <ErrorSummary errors={errors}/>
             <div className="fields">
               <Field id="u-name" label="Full name" required error={errors.full_name} span>
@@ -181,7 +169,7 @@ export function UserManagement({ session, toast }) {
               <Field id="u-email" label="Email address" required error={errors.email} span>
                 <input {...ctl("u-email",errors.email)} type="email" value={form.email} onChange={e=>set("email",e.target.value)} autoComplete="off"/>
               </Field>
-              <Field id="u-pw" label="Temporary password" required error={errors.password} hint="At least 6 characters. Share it with them privately." span>
+              <Field id="u-pw" label="Temporary password" required error={errors.password} hint={`At least ${MIN_PASSWORD} characters. Share it privately and ask them to change it.`} span>
                 <input {...ctl("u-pw",errors.password)} type="password" value={form.password} onChange={e=>set("password",e.target.value)} autoComplete="new-password"/>
               </Field>
               <Field id="u-role" label="Role" hint={ROLES.find(r=>r.id===form.role)?.desc} span>

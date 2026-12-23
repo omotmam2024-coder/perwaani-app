@@ -3,6 +3,7 @@ import { ConfirmModal, Drawer, ErrorSummary, Field, Icon, PageHead, PaySummary, 
 import { OWED_EPS, fmt, money, niceDate, today, uid } from "../lib/format";
 import { useDialog } from "../lib/hooks";
 import { collapseRow, useRowFlash } from "../lib/motion";
+import { saveRecord } from "../lib/records";
 import { sb } from "../lib/supabase";
 import { CURRENCIES, OFFICES, TRANSFER_COLUMNS, calcPayout, curName, isKeptRecord, makePickupCode, nextTransferRef, owedOf, statusLabel, summarizeTransfers, totalDue, transferFromDB, transferToDB } from "../lib/transfers";
 import { V, blockSci, paidRule } from "../lib/validate";
@@ -37,12 +38,15 @@ export function PayOutDialog({ transfer: t, onClose, onPaid }) {
   const [collectorId, setCollectorId] = useState("");
   const [error, setError] = useState("");
   const [busy, setBusy] = useState(false);
+  const owed = owedOf(t);
+  const [owedOk, setOwedOk] = useState(false);
   const ref = useDialog(onClose, "#po-code");
   const submit = async e => {
     e.preventDefault();
     if (!/^\d{6}$/.test(code.trim())) { setError("Enter the 6-digit pickup code from the receiver."); return; }
     if (!collector.trim()) { setError("Enter the name of the person collecting."); return; }
     if (!collectorId.trim()) { setError("Enter the number on their ID or passport."); return; }
+    if (owed > OWED_EPS && !owedOk) { setError("The sender still owes money. Tick the box to pay out anyway."); return; }
     setBusy(true); setError("");
     try {
       const row = await sb.rpc("pay_out_transfer", { p_id: t.id, p_code: code.trim(), p_collector: collector.trim(), p_collector_id: collectorId.trim() });
@@ -54,6 +58,10 @@ export function PayOutDialog({ transfer: t, onClose, onPaid }) {
       <form className="dialog" role="dialog" aria-modal="true" aria-labelledby="po-title" ref={ref} onSubmit={submit} noValidate>
         <h2 id="po-title">Pay out {t.ref}</h2>
         <p>Hand over <b className="num">{money(t.payoutCurrency, t.payoutAmount)}</b> to {t.receiverName || "the receiver"} at {t.receiverOffice || "this office"} only after the code matches and you've checked their ID.</p>
+        {owed > OWED_EPS && <div className="notice warn" style={{marginTop:14,marginBottom:0}}>
+          <strong>The sender still owes {money(t.sentCurrency, owed)}.</strong>
+          <label className="check-line"><input type="checkbox" checked={owedOk} onChange={e=>setOwedOk(e.target.checked)}/>Pay out anyway</label>
+        </div>}
         {error && <div className="login-error" role="alert" style={{marginTop:14}}>{error}</div>}
         <div className="fields" style={{marginTop:16}}>
           <Field id="po-code" label="Pickup code" span><input {...ctl("po-code")} inputMode="numeric" autoComplete="off" maxLength={6} value={code} onChange={e=>setCode(e.target.value.replace(/\D/g, ""))}/></Field>
@@ -103,6 +111,7 @@ export function Transfers({ data, setData, toast, can, missing }) {
     // a field's error goes away as soon as it's changed; the payout follows the rate
     setErrors(e=>{if(!e[k]&&!(k==="rate"&&e.payoutAmount))return e;const n={...e};delete n[k];if(k==="rate"||k==="amountSent")delete n.payoutAmount;return n;});
   };
+  const locked=!!editing&&isKeptRecord(data.find(r=>r.id===editing)||form);
   const sameCur=form.sentCurrency===form.payoutCurrency;
 
   const validate=()=>{
@@ -127,26 +136,24 @@ export function Transfers({ data, setData, toast, can, missing }) {
   const close=()=>{setShowForm(false);setEditing(null);setErrors({});};
   const submit=async(ev)=>{
     ev&&ev.preventDefault();
-    if(!validate())return;
+    if(!locked&&!validate())return;
     setSaving(true);
     try{
       if(editing){
-        const row={...form,id:editing};
-        await sb.update("transfers",editing,transferToDB(row),TRANSFER_COLUMNS);
-        setData(d=>d.map(r=>r.id===editing?row:r));
+        // A paid-out or refunded transfer is locked, apart from its remarks
+        const change=locked?{id:editing,remarks:form.remarks}:transferToDB(form);
+        const row=transferFromDB(await saveRecord("transfers",change,{editing:true,updatedAt:form.updatedAt,columns:TRANSFER_COLUMNS}));
+        setData(d=>d.map(r=>r.id===row.id?{...row,pickupCode:r.pickupCode}:r));
         flash(row.id);
         toast(`Transfer ${row.ref} updated`,"success");
         close();
       }else{
-        const draft={...form,id:uid("TRF"),ref:nextTransferRef(data),pickupCode:makePickupCode(),status:"Waiting"};
-        // The database replaces the reference with the next one from its own
-        // counter (supabase/transfers.sql); use the transfer exactly as saved.
-        const saved=await sb.insert("transfers",transferToDB(draft),TRANSFER_COLUMNS);
-        const savedRow=Array.isArray(saved)?saved[0]:saved;
-        // the code isn't read back (it's hidden), so keep the one just saved
-        const row=savedRow?{...transferFromDB(savedRow),pickupCode:draft.pickupCode}:draft;
+        // The ID and pickup code were made when the form opened, so trying again
+        // after a lost connection finds the same transfer. The database gives the
+        // reference. The code isn't read back (it's hidden), so keep this one.
+        const row={...transferFromDB(await saveRecord("transfers",transferToDB(form),{columns:TRANSFER_COLUMNS})),pickupCode:form.pickupCode};
         setData(d=>[row,...d]);
-        close();setForm(emptyForm);
+        close();
         setJustSaved(row);
       }
     }catch(e){
@@ -169,7 +176,7 @@ export function Transfers({ data, setData, toast, can, missing }) {
     r.pickupCode ? buildTransferReceiptHTML(r)
       : sb.rpc("transfer_pickup_code",{p_id:r.id}).then(code=>buildTransferReceiptHTML({...r,pickupCode:code}))
   ).catch(e=>toast("Couldn't print the receipt: "+e.message,"error"));
-  const openNew=()=>{setForm(emptyForm);setEditing(null);setErrors({});setShowForm(true);};
+  const openNew=()=>{setForm({...emptyForm,id:uid("TRF"),ref:nextTransferRef(data),pickupCode:makePickupCode()});setEditing(null);setErrors({});setShowForm(true);};
   const openEdit=r=>{setForm({...r,rate:r.rate??""});setEditing(r.id);setErrors({});setShowForm(true);};
 
   if(missing) return (
@@ -244,19 +251,20 @@ export function Transfers({ data, setData, toast, can, missing }) {
           <form id="transfer-form" onSubmit={submit} noValidate>
             <datalist id="offices">{OFFICES.map(o=><option key={o} value={o}/>)}</datalist>
             <ErrorSummary errors={errors}/>
-            <fieldset className="fieldset"><legend>Sender</legend><div className="fields">
+            {locked&&<div className="notice"><strong>This transfer is {form.status.toLowerCase()}.</strong> It is the record of the money, so only the remarks can be changed.</div>}
+            <fieldset className="fieldset" disabled={locked}><legend>Sender</legend><div className="fields">
               <Field id="tr-sname" label="Name" required error={errors.senderName} span><input {...ctl("tr-sname",errors.senderName)} autoComplete="off" {...f("senderName")}/></Field>
               <Field id="tr-sphone" label="Phone" error={errors.senderPhone}><input {...ctl("tr-sphone",errors.senderPhone)} type="tel" {...f("senderPhone")}/></Field>
               <Field id="tr-soffice" label="Sending office" required error={errors.senderOffice}><input {...ctl("tr-soffice",errors.senderOffice)} list="offices" {...f("senderOffice")}/></Field>
               <Field id="tr-date" label="Date" required error={errors.date}><input {...ctl("tr-date",errors.date)} type="date" {...f("date")}/></Field>
               {editing&&<Field id="tr-recby" label="Received by" hint="Filled in when the transfer was saved; can't be changed"><input {...ctl("tr-recby")} value={form.receivedBy||"Not recorded"} readOnly disabled/></Field>}
             </div></fieldset>
-            <fieldset className="fieldset"><legend>Receiver</legend><div className="fields">
+            <fieldset className="fieldset" disabled={locked}><legend>Receiver</legend><div className="fields">
               <Field id="tr-rname" label="Name" required error={errors.receiverName} span><input {...ctl("tr-rname",errors.receiverName)} autoComplete="off" {...f("receiverName")}/></Field>
               <Field id="tr-rphone" label="Phone" error={errors.receiverPhone}><input {...ctl("tr-rphone",errors.receiverPhone)} type="tel" {...f("receiverPhone")}/></Field>
               <Field id="tr-roffice" label="Collects at" required error={errors.receiverOffice} hint="Pick an office or type another place"><input {...ctl("tr-roffice",errors.receiverOffice)} list="offices" placeholder="Gambella" {...f("receiverOffice")}/></Field>
             </div></fieldset>
-            <fieldset className="fieldset"><legend>Money</legend><div className="fields">
+            <fieldset className="fieldset" disabled={locked}><legend>Money</legend><div className="fields">
               <Field id="tr-amount" label={`Amount sent (${curName(form.sentCurrency)})`} required error={errors.amountSent}><input {...ctl("tr-amount",errors.amountSent)} type="number" min="0" inputMode="decimal" onKeyDown={blockSci} {...f("amountSent")}/></Field>
               <Field id="tr-scur" label="Sender pays in"><select {...ctl("tr-scur",null,"select")} {...f("sentCurrency")}>{CURRENCIES.map(c=><option key={c} value={c}>{curName(c)}</option>)}</select></Field>
               <Field id="tr-rate" label={sameCur?"Rate":`Rate (${curName(form.sentCurrency)} per 1 ${curName(form.payoutCurrency)})`} required={!sameCur} error={errors.rate} hint={sameCur?"Same currency, no exchange":undefined}>
@@ -271,6 +279,8 @@ export function Transfers({ data, setData, toast, can, missing }) {
                   {(form.status==="Paid out"?["Paid out"]:["Waiting","Cancelled","Refunded"]).map(s=><option key={s} value={s}>{statusLabel(s)}</option>)}
                 </select>
               </Field>}
+            </div></fieldset>
+            <fieldset className="fieldset"><legend>Notes</legend><div className="fields">
               <Field id="tr-remarks" label="Remarks" span><input {...ctl("tr-remarks")} {...f("remarks")}/></Field>
             </div></fieldset>
           </form>

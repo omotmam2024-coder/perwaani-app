@@ -6,7 +6,11 @@ export const calcPaid=(amount,amountPaid)=>(amountPaid===""||amountPaid==null)?N
 
 export const calcBal=(amount,amountPaid)=>Number(amount||0)-calcPaid(amount,amountPaid);
 
-export const today = () => new Date().toISOString().slice(0,10);
+// Today on this computer's calendar (UTC would still say yesterday until 2 am in Juba)
+export const today = () => {
+  const d = new Date(), two = n => String(n).padStart(2, "0");
+  return `${d.getFullYear()}-${two(d.getMonth() + 1)}-${two(d.getDate())}`;
+};
 
 // FIX BUG-04: uid() is now the canonical ID generator for all records
 export const uid   = p  => `${p}-${Date.now()}-${Math.floor(Math.random()*1000)}`;

@@ -14,6 +14,7 @@ export type Deps = {
   caller(authHeader: string): Promise<{ id: string } | null>;
   roleOf(authId: string): Promise<string | null>;
   createLogin(email: string, password: string, fullName: string): Promise<{ id: string } | { error: string }>;
+  setPassword(authId: string, password: string): Promise<{ error?: string }>;
   deleteLogin(authId: string): Promise<{ error?: string }>;
   insertProfile(p: Omit<Profile, "id">): Promise<{ profile: Profile } | { error: string }>;
   findProfile(id: number | string): Promise<Profile | null>;
@@ -30,6 +31,9 @@ const reply = (status: number, body: unknown) =>
   new Response(JSON.stringify(body), { status, headers: { ...CORS, "Content-Type": "application/json" } });
 const fail = (status: number, message: string) => reply(status, { error: message });
 
+const MIN_PASSWORD = 8;
+const TOO_SHORT = `Use a password of at least ${MIN_PASSWORD} characters.`;
+
 const EMAIL = /^[^\s@]+@[^\s@]+\.[^\s@]+$/;
 
 export async function handle(req: Request, deps: Deps): Promise<Response> {
@@ -38,7 +42,7 @@ export async function handle(req: Request, deps: Deps): Promise<Response> {
 
   const me = await deps.caller(req.headers.get("Authorization") ?? "");
   if (!me) return fail(401, "Sign in again, then retry.");
-  if ((await deps.roleOf(me.id)) !== "admin") return fail(403, "Only an administrator can add or remove users.");
+  if ((await deps.roleOf(me.id)) !== "admin") return fail(403, "Only an administrator can manage users.");
 
   let body: Record<string, unknown>;
   try { body = await req.json(); } catch { return fail(400, "The request wasn't readable. Reload the page and try again."); }
@@ -50,7 +54,7 @@ export async function handle(req: Request, deps: Deps): Promise<Response> {
     const role = String(body.role ?? "");
     if (!EMAIL.test(email)) return fail(400, "Enter a valid email address.");
     if (fullName.length < 2) return fail(400, "Enter the user's full name.");
-    if (password.length < 6) return fail(400, "Use a password of at least 6 characters.");
+    if (password.length < MIN_PASSWORD) return fail(400, TOO_SHORT);
     if (!ROLES.includes(role)) return fail(400, "Choose a role: admin, manager, staff or viewer.");
 
     const login = await deps.createLogin(email, password, fullName);
@@ -75,6 +79,18 @@ export async function handle(req: Request, deps: Deps): Promise<Response> {
     const loginGone = await deps.deleteLogin(profile.auth_id);
     if (loginGone.error) return reply(200, { removed: true, warning: "The profile was removed, but the login couldn't be deleted: " + loginGone.error });
     return reply(200, { removed: true });
+  }
+
+  if (body.action === "reset_password") {
+    const password = String(body.password ?? "");
+    if (password.length < MIN_PASSWORD) return fail(400, TOO_SHORT);
+    const profile = await deps.findProfile(body.id as number | string);
+    if (!profile) return fail(404, "That user no longer exists. Reload the page.");
+    // Changing your own asks for the current password, so it has its own form
+    if (profile.auth_id === me.id) return fail(400, "Use Change password to change your own.");
+    const done = await deps.setPassword(profile.auth_id, password);
+    if (done.error) return fail(500, "The password couldn't be reset: " + done.error);
+    return reply(200, { reset: true });
   }
 
   return fail(400, "Unknown action.");

@@ -1,4 +1,4 @@
-import { useEffect } from "react";
+import { useEffect, useRef, useState } from "react";
 import { OWED_EPS, calcBal, calcPaid, money, payStateOf, usd } from "../lib/format";
 import { useDialog } from "../lib/hooks";
 
@@ -27,6 +27,8 @@ export const Icon = ({ name, size=20 }) => {
     alert:<svg {...p}><circle cx="12" cy="12" r="10"/><line x1="12" y1="8" x2="12" y2="12"/><line x1="12" y1="16" x2="12.01" y2="16"/></svg>,
     info:<svg {...p}><circle cx="12" cy="12" r="10"/><line x1="12" y1="16" x2="12" y2="12"/><line x1="12" y1="8" x2="12.01" y2="8"/></svg>,
     logout:<svg {...p}><path d="M9 21H5a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2h4"/><polyline points="16 17 21 12 16 7"/><line x1="21" y1="12" x2="9" y2="12"/></svg>,
+    key:<svg {...p}><circle cx="8" cy="15" r="4"/><path d="M10.8 12.2 20 3"/><path d="m16 7 3 3"/></svg>,
+    history:<svg {...p}><path d="M3 12a9 9 0 1 0 3-6.7L3 8"/><polyline points="3 3 3 8 8 8"/><polyline points="12 7 12 12 15 14"/></svg>,
     users:<svg {...p}><path d="M17 21v-2a4 4 0 0 0-4-4H5a4 4 0 0 0-4 4v2"/><circle cx="9" cy="7" r="4"/><path d="M23 21v-2a4 4 0 0 0-3-3.87"/><path d="M16 3.13a4 4 0 0 1 0 7.75"/></svg>,
     transfer:<svg {...p}><path d="M17 3l4 4-4 4"/><path d="M3 7h18"/><path d="M7 21l-4-4 4-4"/><path d="M21 17H3"/></svg>,
     sun:<svg {...p}><circle cx="12" cy="12" r="4"/><path d="M12 2v2M12 20v2M4.93 4.93l1.41 1.41M17.66 17.66l1.41 1.41M2 12h2M20 12h2M4.93 19.07l1.41-1.41M17.66 6.34l1.41-1.41"/></svg>,
@@ -37,15 +39,21 @@ export const Icon = ({ name, size=20 }) => {
 
 
 export function Drawer({ title, onClose, footer, children }) {
-  const ref = useDialog(onClose, ".drawer-body input:not([readonly]), .drawer-body select");
+  // Once something has been typed, Esc, the X or a click outside asks before
+  // throwing it away. The form's own Cancel button closes straight away.
+  const typed = useRef(false);
+  const [asking, setAsking] = useState(false);
+  const leave = () => { if (asking) return; if (typed.current) setAsking(true); else onClose(); };
+  const ref = useDialog(leave, ".drawer-body input:not([readonly]):not(:disabled), .drawer-body select:not(:disabled)");
   return (
-    <div className="scrim" onMouseDown={e => e.target === e.currentTarget && onClose()}>
+    <div className="scrim" onMouseDown={e => e.target === e.currentTarget && leave()}>
+      {asking && <ConfirmModal title="Discard what you typed?" message="This form hasn't been saved." confirmLabel="Discard" cancelLabel="Keep editing" onConfirm={onClose} onCancel={() => setAsking(false)}/>}
       <div className="drawer" role="dialog" aria-modal="true" aria-labelledby="drawer-title" ref={ref}>
         <div className="drawer-head">
           <h2 className="drawer-title" id="drawer-title">{title}</h2>
-          <button type="button" className="icon-btn" onClick={onClose} aria-label="Close"><Icon name="close" size={18}/></button>
+          <button type="button" className="icon-btn" onClick={leave} aria-label="Close"><Icon name="close" size={18}/></button>
         </div>
-        <div className="drawer-body">{children}</div>
+        <div className="drawer-body" onInput={() => { typed.current = true; }}>{children}</div>
         <div className="drawer-foot">{footer}</div>
       </div>
     </div>
@@ -53,7 +61,7 @@ export function Drawer({ title, onClose, footer, children }) {
 }
 
 
-export function ConfirmModal({ title="Delete this record?", message, confirmLabel="Delete", onConfirm, onCancel }) {
+export function ConfirmModal({ title="Delete this record?", message, confirmLabel="Delete", cancelLabel="Cancel", icon="trash", onConfirm, onCancel }) {
   const ref = useDialog(onCancel, "[data-cancel]");
   return (
     <div className="dialog-scrim" onMouseDown={e => e.target === e.currentTarget && onCancel()}>
@@ -61,8 +69,8 @@ export function ConfirmModal({ title="Delete this record?", message, confirmLabe
         <h2 id="confirm-title">{title}</h2>
         <p id="confirm-msg">{message}</p>
         <div className="dialog-actions">
-          <button type="button" className="btn btn-secondary" onClick={onCancel} data-cancel>Cancel</button>
-          <button type="button" className="btn btn-danger" onClick={onConfirm}><Icon name="trash" size={16}/>{confirmLabel}</button>
+          <button type="button" className="btn btn-secondary" onClick={onCancel} data-cancel>{cancelLabel}</button>
+          <button type="button" className="btn btn-danger" onClick={onConfirm}><Icon name={icon} size={16}/>{confirmLabel}</button>
         </div>
       </div>
     </div>

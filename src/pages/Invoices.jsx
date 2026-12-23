@@ -1,6 +1,6 @@
-import { useState } from "react";
-import { Field, Icon, PageHead, ctl } from "../components/ui";
-import { today } from "../lib/format";
+import { useCallback, useEffect, useState } from "react";
+import { ConfirmModal, Field, Icon, PageHead, TagId, ctl } from "../components/ui";
+import { fmt, niceDate, today } from "../lib/format";
 import { sb } from "../lib/supabase";
 import { blockSci } from "../lib/validate";
 import { buildInvoiceHTML, printInNewWindow } from "../print/print";
@@ -18,40 +18,35 @@ export const isMissingFunction = msg => /PGRST202|42883|Could not find the funct
 /* ══════════════════════════════════════════════
    INVOICES
 ══════════════════════════════════════════════ */
+// A stored invoice, as the printed page needs it. Null for one issued before
+// the database kept a copy and whose record has since changed.
+export const invoiceFromDB = r => r.details ? {
+  ...r.details, invNo: r.invoice_no, invDate: r.invoice_date, dueDate: r.due_date, taxPct: Number(r.tax_pct) || 0,
+  currency: r.currency, subtotal: r.subtotal, tax: r.tax, grand: r.total,
+} : null;
+
+const KIND = { cargo: "Cargo", tickets: "Ticket", bookings: "Booking" };
+
 export function Invoice({ cargo, tickets, bookings, toast, can }) {
   const [form,setForm]=useState({type:"cargo",refId:"",invDate:today(),dueDate:"",taxPct:0});
   const [issuing,setIssuing]=useState(false);
   const [preview,setPreview]=useState(null);
   const [invErrors, setInvErrors] = useState({});
+  const [issued, setIssued] = useState({ rows: [], loading: true, error: "" });
+  const [ask, setAsk] = useState(null);   // earlier invoices for the same record
+  const [search, setSearch] = useState("");
+  const loadIssued = useCallback(() => sb.select("invoices").then(
+    rows => setIssued({ rows, loading: false, error: "" }),
+    e => setIssued({ rows: [], loading: false, error: isMissingFunction(e.message) ? INVOICES_NOT_SET_UP : e.message })), []);
+  useEffect(() => { loadIssued(); }, [loadIssued]);
   const set=(k,v)=>setForm(f=>({...f,[k]:v}));
-  const allRecords={cargo,tickets,bookings};
   const refs={
     cargo:cargo.map(r=>({id:r.id,label:`${r.receivingDate||""}  ${r.senderName} to ${r.receiverName} (${r.description||"cargo"})`})),
     tickets:tickets.map(r=>({id:r.id,label:`#${r.ticketNo}  ${r.passengerName}, ${r.from} to ${r.to}`})),
     bookings:bookings.map(r=>({id:r.id,label:`${r.bookingId}  ${r.passengerName}, ${r.from} to ${r.to}`})),
   };
-  const buildPreview=()=>{
-    const rec=allRecords[form.type].find(r=>r.id===form.refId);
-    if(!rec){toast("Choose a record to invoice","error");return null;}
-    let lines=[],bill={},amount=0,method="";
-    if(form.type==="cargo"){
-      bill={name:rec.senderName,phone:rec.senderContact,route:`${rec.senderLocation||""} to ${rec.receiverLocation||""}`};
-      lines=[{desc:rec.description,date:rec.receivingDate,wt:rec.unitKg,unitPrice:rec.unitPrice,qty:rec.qty,amount:rec.amount}];
-      amount=Number(rec.amount||0);method=rec.paymentMethod;
-    }else if(form.type==="tickets"){
-      bill={name:rec.passengerName,phone:rec.phone,route:`${rec.from} to ${rec.to}`};
-      lines=[{desc:`Flight ticket, ${rec.from} to ${rec.to}`,date:rec.date,wt:rec.weightKg,unitPrice:rec.fees,qty:1,amount:rec.fees}];
-      amount=Number(rec.fees||0);
-    }else{
-      bill={name:rec.passengerName,phone:rec.phone,route:`${rec.from} to ${rec.to}`};
-      lines=[{desc:`Flight fare, ${rec.seatClass}`,date:rec.bookingDate,wt:rec.luggageKg,unitPrice:rec.fare,qty:1,amount:rec.fare},{desc:"Taxes and fees",date:rec.bookingDate,wt:"—",unitPrice:rec.taxes,qty:1,amount:rec.taxes}];
-      amount=Number(rec.total||0);
-    }
-    const tax=amount*(parseFloat(form.taxPct)/100||0);
-    const currency=form.type==="cargo"?"SSP":"$";
-    return{...form,bill,lines,subtotal:amount,tax,grand:amount+tax,currency,method};
-  };
-  const generate = async (ev) => {
+  // again: the record the user has agreed to invoice a second time
+  const generate = async (ev, again) => {
     ev && ev.preventDefault();
     if (issuing) return;
     const e = {};
@@ -62,26 +57,34 @@ export function Invoice({ cargo, tickets, bookings, toast, can }) {
     if (form.dueDate && form.invDate && form.dueDate < form.invDate) e.dueDate = "Due date can't be before the invoice date";
     setInvErrors(e);
     if (Object.keys(e).length > 0) return;
-    const p = buildPreview();
-    if (!p) return;
+    const before = issued.rows.filter(r => r.record_type === form.type && r.record_id === form.refId);
+    if (before.length && again !== form.refId) { setAsk(before); return; }
     setIssuing(true);
     try {
-      const row = await sb.rpc("issue_invoice", {
+      // The database takes the customer, lines and money from the saved record
+      const saved = await sb.rpc("issue_invoice", {
         p_record_type: form.type, p_record_id: form.refId, p_invoice_date: form.invDate, p_due_date: form.dueDate || null,
-        p_tax_pct: parseFloat(form.taxPct) || 0, p_currency: p.currency, p_subtotal: p.subtotal, p_tax: p.tax, p_total: p.grand,
+        p_tax_pct: taxNum || 0, p_currency: "", p_subtotal: 0, p_tax: 0, p_total: 0,
       });
-      const invNo = (Array.isArray(row) ? row[0] : row)?.invoice_no;
-      if (!invNo) throw new Error("The database didn't return an invoice number. Try again.");
-      setPreview({...p, invNo});
-      toast(`Invoice ${invNo} created`, "success");
+      const row = Array.isArray(saved) ? saved[0] : saved;
+      if (!row?.invoice_no) throw new Error("The database didn't return an invoice number. Check the list below before trying again.");
+      setPreview(invoiceFromDB(row));
+      setIssued(s => ({ ...s, rows: [row, ...s.rows] }));
+      toast(`Invoice ${row.invoice_no} created`, "success");
     } catch (err) {
       toast(isMissingFunction(err.message) ? INVOICES_NOT_SET_UP : "Couldn't create the invoice: " + err.message, "error");
     }
     setIssuing(false);
   };
 
+  const q = search.trim().toLowerCase();
+  const found = issued.rows.filter(r => [r.invoice_no, r.details?.bill?.name, r.issued_by].some(v => String(v ?? "").toLowerCase().includes(q)));
+
   return (
     <div>
+      {ask && <ConfirmModal title="Create another invoice?" icon="invoice" confirmLabel="Create another"
+        message={`This record already has invoice ${ask.map(r => r.invoice_no).join(", ")}. You can print it again from the list below.`}
+        onCancel={() => setAsk(null)} onConfirm={() => { setAsk(null); generate(null, form.refId); }}/>}
       <PageHead title="Invoices" meta="Make a printable invoice from any cargo entry, ticket or booking."/>
       <div className="invoice-layout">
         <form className="panel panel-body invoice-form" onSubmit={generate} noValidate>
@@ -115,6 +118,28 @@ export function Invoice({ cargo, tickets, bookings, toast, can }) {
           <div className="panel"><div className="empty"><Icon name="invoice" size={44}/><h3>No invoice yet</h3><p>Choose a record and create the invoice. A preview appears here.</p></div></div>
         )}
       </div>
+
+      <section className="panel inv-issued" aria-labelledby="issued-title">
+        <div className="inv-issued-head">
+          <h2 id="issued-title">Issued invoices</h2>
+          <div className="search-field"><Icon name="search" size={16}/><input className="input" type="search" placeholder="Search number or customer" aria-label="Search issued invoices" value={search} onChange={e=>setSearch(e.target.value)}/></div>
+        </div>
+        {issued.loading ? <div className="loading"><span className="spinner"/></div>
+          : issued.error ? <div className="empty" role="alert"><p>Couldn&rsquo;t load the invoices. {issued.error}</p><button type="button" className="btn btn-secondary" onClick={loadIssued}>Try again</button></div>
+          : found.length === 0 ? <div className="empty"><p>{issued.rows.length ? "No invoice matches." : "No invoices issued yet."}</p></div>
+          : <div className="table-wrap"><table className="folds">
+              <thead><tr><th>Invoice</th><th>Customer</th><th className="c-ph">For</th><th className="c-ph">Issued by</th><th className="r">Total</th><th className="r"><span className="sr-only">Actions</span></th></tr></thead>
+              <tbody>{found.map(r => { const p = invoiceFromDB(r); return (
+                <tr key={r.id}>
+                  <td><TagId>{r.invoice_no}</TagId><div className="who-sub">{niceDate(r.invoice_date)}</div></td>
+                  <td className="who">{p?.bill?.name || "—"}</td>
+                  <td className="c-ph">{KIND[r.record_type]}</td>
+                  <td className="c-ph">{r.issued_by || "—"}</td>
+                  <td className="r amt">{r.currency} {fmt(r.total)}</td>
+                  <td><div className="row-actions"><button type="button" className="icon-btn" disabled={!p} onClick={()=>printInNewWindow(buildInvoiceHTML(p))} aria-label={`Print invoice ${r.invoice_no}`} title={p ? "Print" : "The record has changed since, so this invoice can't be printed again"}><Icon name="print" size={16}/></button></div></td>
+                </tr>); })}</tbody>
+            </table></div>}
+      </section>
     </div>
   );
 }

@@ -3,6 +3,7 @@
 // dates use getFullYear/getMonth/getDate so time zones can't shift them.
 // Money is always a {[currency]: number} map: different currencies never add up.
 import { calcPaid, calcBal, OWED_EPS, fmt } from "./format";
+import { counted, isCancelled } from "./records";
 import { flightLoad, flightProfit } from "./flights";
 import { owedOf, CLOSED, statusLabel } from "./transfers";
 import { periodRange, pctChange } from "./dashboard";
@@ -104,7 +105,7 @@ function ticketingEntries(tickets, bookings) {
     date: validDate(x.bookingDate), ref: x.bookingId || "", name: x.passengerName || "", cur: "$",
     billed: num(x.total), paid: paidOf(x.total, x.amountPaid), owed: owedFrom(x.total, x.amountPaid), raw: x, kind: "Booking",
   }));
-  return [...t, ...b];
+  return [...t, ...b].map(e => isCancelled(e.raw) ? { ...e, closed: true, billed: 0, paid: 0, owed: 0 } : e);
 }
 function transferEntries(list) {
   return list.map(x => {
@@ -157,8 +158,9 @@ function recordRow(type, e) {
       billed: cell("SSP", e.billed), paid: cell("SSP", e.paid), owed: cell("SSP", e.owed) };
   }
   if (type === "ticketing") {
-    return { date, type: e.kind, ref: e.ref, passenger: e.name, route: arrow(x.from, x.to),
-      billed: cell("$", e.billed), paid: cell("$", e.paid), owed: cell("$", e.owed) };
+    const money = n => (e.closed ? "—" : cell("$", n));
+    return { date, type: e.kind, ref: e.ref, passenger: e.name + (e.closed ? " (cancelled)" : ""), route: arrow(x.from, x.to),
+      billed: money(e.billed), paid: money(e.paid), owed: money(e.owed) };
   }
   if (type === "invoices") {
     return { invoiceNo: e.ref, date, for: FOR[x.record_type] || s(x.record_type),
@@ -240,7 +242,7 @@ function owedListSection(type, title, entries, limit) {
 function topCustomers(type, entries, limit) {
   const map = new Map();
   for (const e of entries) {
-    if (!e.name || (type === "transfers" && e.closed)) continue;
+    if (!e.name || e.closed) continue;
     const key = `${e.name}\u0000${e.cur}`;
     const g = map.get(key) || { name: e.name, cur: e.cur, count: 0, billed: 0 };
     g.count += 1; g.billed += e.billed; map.set(key, g);
@@ -320,7 +322,7 @@ const incomeCell = t => (t.count > 0 && t.rated === 0 ? RATE_NEEDED : usdAmt(t.i
 const profitCell = t => (t.count > 0 && t.rated === 0 ? RATE_NEEDED : usdAmt(t.profit));
 function flightsReport(period, anchorISO, data, todayISO) {
   const p = reportPeriod(period, anchorISO, todayISO);
-  const all = flightEntries(data.flights, data);
+  const all = flightEntries(data.flights, { ...data, tickets: counted(data.tickets || []), bookings: counted(data.bookings || []) });
   const entries = all.filter(e => e.date && inRange(e.date, p.start, p.end));
   const t = flightTotals(entries);
   const totals = { label: "Total", cells: { income: incomeCell(t), costs: usdAmt(t.costs), profit: profitCell(t) } };
@@ -370,7 +372,7 @@ export function buildReport(type, period, anchorISO, data, todayISO) {
     sections.push({
       kind: "records", title: `${name} records`, columns: COLS[type],
       rows: entries.map(e => recordRow(type, e)), totals: totalsFor(type, entries),
-      ...(type === "transfers" && entries.some(e => e.closed) ? { note: "Cancelled and refunded transfers are listed but not counted in totals." } : {}),
+      ...(entries.some(e => e.closed) ? { note: type === "transfers" ? "Cancelled and refunded transfers are listed but not counted in totals." : "Cancelled bookings and tickets are listed but not counted in totals." } : {}),
     });
     if (type === "transfers") {
       const { waiting, paidOut } = payoutSplit(entries);

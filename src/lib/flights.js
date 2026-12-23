@@ -13,7 +13,7 @@ export function validRate(r) {
 export const flightFromDB = r => ({
   id: r.id, flightDate: r.flight_date, route: r.route, operator: r.operator,
   hireUsd: num(r.hire_usd), otherCostsUsd: num(r.other_costs_usd), otherCostsNote: r.other_costs_note,
-  rateSspPerUsd: r.rate_ssp_per_usd == null ? null : Number(r.rate_ssp_per_usd), createdBy: r.created_by,
+  rateSspPerUsd: r.rate_ssp_per_usd == null ? null : Number(r.rate_ssp_per_usd), createdBy: r.created_by, updatedAt: r.updated_at,
 });
 
 export const flightToDB = f => ({

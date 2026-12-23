@@ -1,7 +1,7 @@
 import { useState } from "react";
 import { ConfirmModal, Drawer, ErrorSummary, Field, Icon, PageHead, PaySummary, PhoneTotals, RegisterEmpty, RegisterTools, Route, RowActions, SaveButton, StatusPill, TagId, ctl } from "../components/ui";
 import { OWED_EPS, calcBal, calcPaid, fmt, niceDate, today, uid, usd } from "../lib/format";
-import { saveWithPaid, savedField, ticketForBooking, toDB } from "../lib/records";
+import { counted, fromDB, isCancelled, saveRecord, ticketForBooking, toDB } from "../lib/records";
 import { collapseRow, useRowFlash } from "../lib/motion";
 import { sb } from "../lib/supabase";
 import { V, blockSci, paidRule } from "../lib/validate";
@@ -11,6 +11,8 @@ import { buildTicketHTML, printInNewWindow } from "../print/print";
 /* ══════════════════════════════════════════════
    BOOKINGS
 ══════════════════════════════════════════════ */
+const addUp=(a,b)=>Math.round(((parseFloat(a)||0)+(parseFloat(b)||0))*100)/100;
+
 export function Bookings({ data, setData, tickets, setTickets, openId, toast, can }) {
   // openId: a booking to open straight away (Edit on its ticket)
   const opened=openId&&can("edit")?data.find(r=>r.id===openId):null;
@@ -20,7 +22,7 @@ export function Bookings({ data, setData, tickets, setTickets, openId, toast, ca
   const [owedOnly,setOwedOnly]=useState(false);
   const emptyForm={bookingDate:today(),passengerName:"",phone:"",idPassport:"",from:"",to:"",flightNo:"",departureDate:"",departureTime:"",checkInTime:"",arrivalTime:"",remarks:"",seatClass:"Economy",luggageKg:"",fare:"",taxes:"",total:0,status:"Booked",amountPaid:""};
   const [form,setForm]=useState(opened||emptyForm),[errors,setErrors]=useState({});
-  const set=(k,v)=>setForm(f=>{const nf={...f,[k]:v};if(k==="fare"||k==="taxes")nf.total=(parseFloat(k==="fare"?v:nf.fare)||0)+(parseFloat(k==="taxes"?v:nf.taxes)||0);return nf;});
+  const set=(k,v)=>setForm(f=>{const nf={...f,[k]:v};if(k==="fare"||k==="taxes")nf.total=addUp(nf.fare,nf.taxes);return nf;});
   const validate = () => {
     const e = V.run([
       ["bookingDate",   () => V.date(form.bookingDate)],
@@ -67,22 +69,15 @@ export function Bookings({ data, setData, tickets, setTickets, openId, toast, ca
     if(!validate()) return;
     setSaving(true);
     try{
-      const id=editing||uid("B"),bkgId=editing?form.bookingId:getNextBookingId(),total=(parseFloat(form.fare)||0)+(parseFloat(form.taxes)||0),row={...form,id,bookingId:bkgId,total};
-      if(editing){
-        await saveWithPaid("update","bookings",editing,toDB.bookings(row),toast);
-        setData(d=>d.map(r=>r.id===editing?row:r));
-        const ticket=await syncTicket(id);
-        toast(`Booking ${bkgId}${ticket?` and ticket #${ticket.ticketNo}`:""} updated`,"success");
-      } else {
-        // The database assigns the booking ID (supabase/ticket-booking-numbers.sql)
-        const saved=await saveWithPaid("insert","bookings",null,toDB.bookings(row),toast);
-        const bookingId=savedField(saved,"booking_id")??bkgId;
-        setData(d=>[{...row,bookingId},...d]);
-        const ticket=await syncTicket(id);
-        if(ticket)toast(`Booking ${bookingId} created, ticket #${ticket.ticketNo} issued`,"success");
-        else toast(`Booking ${bookingId} is saved, but its ticket couldn't be shown. Reload the page to see it.`,"info");
-      }
-      flash(id);
+      const total=addUp(form.fare,form.taxes);
+      // The database assigns the booking ID and issues the ticket
+      const row=fromDB.bookings(await saveRecord("bookings",toDB.bookings({...form,total}),{editing:!!editing,updatedAt:form.updatedAt}));
+      setData(d=>d.some(r=>r.id===row.id)?d.map(r=>r.id===row.id?row:r):[row,...d]);
+      const ticket=await syncTicket(row.id);
+      if(editing)toast(`Booking ${row.bookingId}${ticket?` and ticket #${ticket.ticketNo}`:""} updated`,"success");
+      else if(ticket)toast(`Booking ${row.bookingId} created, ticket #${ticket.ticketNo} issued`,"success");
+      else toast(`Booking ${row.bookingId} is saved, but its ticket couldn't be shown. Reload the page to see it.`,"info");
+      flash(row.id);
       close();setForm(emptyForm);
     }catch(e){toast("Couldn't save: "+e.message,"error");}
     setSaving(false);
@@ -98,13 +93,14 @@ export function Bookings({ data, setData, tickets, setTickets, openId, toast, ca
       toast("Booking deleted","success");
     }catch(e){toast("Couldn't delete: "+e.message,"error");}
   };
-  const openNew=()=>{setForm(emptyForm);setEditing(null);setErrors({});setShowForm(true);};
+  const openNew=()=>{setForm({...emptyForm,id:uid("B")});setEditing(null);setErrors({});setShowForm(true);};
   const openEdit=r=>{setForm(r);setEditing(r.id);setErrors({});setShowForm(true);};
   const q=search.toLowerCase();
-  const filtered=data.filter(r=>[r.passengerName,r.bookingId,ticketOf(r.id)?.ticketNo,r.phone,r.from,r.to,r.flightNo].some(v=>String(v??"").toLowerCase().includes(q))&&(!owedOnly||calcBal(r.total,r.amountPaid)>OWED_EPS));
-  const totalRev=filtered.reduce((s,r)=>s+Number(r.total||0),0);
-  const totalPaid=filtered.reduce((s,r)=>s+calcPaid(r.total,r.amountPaid),0),totalBal=filtered.reduce((s,r)=>s+calcBal(r.total,r.amountPaid),0);
-  const allOwed=data.reduce((s,r)=>s+calcBal(r.total,r.amountPaid),0);
+  const filtered=data.filter(r=>[r.passengerName,r.bookingId,ticketOf(r.id)?.ticketNo,r.phone,r.from,r.to,r.flightNo].some(v=>String(v??"").toLowerCase().includes(q))&&(!owedOnly||!isCancelled(r)&&calcBal(r.total,r.amountPaid)>OWED_EPS));
+  const live=counted(filtered);
+  const totalRev=live.reduce((s,r)=>s+Number(r.total||0),0);
+  const totalPaid=live.reduce((s,r)=>s+calcPaid(r.total,r.amountPaid),0),totalBal=live.reduce((s,r)=>s+calcBal(r.total,r.amountPaid),0);
+  const allOwed=counted(data).reduce((s,r)=>s+calcBal(r.total,r.amountPaid),0);
   const f=(k)=>({value:form[k]??"",onChange:e=>set(k,e.target.value)});
 
   return (
@@ -120,7 +116,7 @@ export function Bookings({ data, setData, tickets, setTickets, openId, toast, ca
       ) : (
         <div className="panel"><div className="table-wrap register"><table>
           <thead><tr><th className="c-ph">Booking</th><th>Passenger</th><th className="c-ph">Route</th><th className="c-lo">Class</th><th className="c-ph">Departs</th><th className="r c-lo">Fare</th><th className="r c-lo">Taxes</th><th className="r c-ph">Total (USD)</th><th className="r c-ph">Paid</th><th className="r">Balance<span className="s-ph"> (USD)</span></th><th className="c-ph">Status</th><th className="r"><span className="sr-only">Actions</span></th></tr></thead>
-          <tbody>{filtered.map(r=>{const bal=calcBal(r.total,r.amountPaid),ticket=ticketOf(r.id);return(
+          <tbody>{filtered.map(r=>{const off=isCancelled(r),bal=off?0:calcBal(r.total,r.amountPaid),ticket=ticketOf(r.id);return(
             <tr key={r.id} data-row={r.id}>
               <td className="c-ph"><TagId>{r.bookingId||"—"}</TagId>{ticket&&<div className="who-sub">Ticket #{ticket.ticketNo}</div>}</td>
               <td><div className="who">{r.passengerName||"—"}</div><div className="who-sub">{r.phone}</div>
@@ -132,7 +128,7 @@ export function Bookings({ data, setData, tickets, setTickets, openId, toast, ca
               <td className="r amt c-lo">{fmt(r.taxes)}</td>
               <td className="r amt c-ph" style={{fontWeight:600}}>{fmt(r.total)}{Number(r.taxes)>0&&<div className="who-sub s-lo">incl. {fmt(r.taxes)} tax</div>}</td>
               <td className="r amt c-ph">{fmt(calcPaid(r.total,r.amountPaid))}</td>
-              <td className={`r amt ${bal>OWED_EPS?"owed":"settled"}`}>{bal>OWED_EPS?fmt(bal):"Paid"}<div className="who-sub s-ph">{bal>OWED_EPS?"of ":""}{fmt(r.total)}</div></td>
+              <td className={`r amt ${bal>OWED_EPS?"owed":"settled"}`}>{bal>OWED_EPS?fmt(bal):off?"Cancelled":"Paid"}<div className="who-sub s-ph">{bal>OWED_EPS?"of ":""}{fmt(r.total)}</div></td>
               <td className="c-ph"><StatusPill status={r.status}/></td>
               <td><RowActions label={`booking ${r.bookingId}`} onPrint={ticket?()=>printInNewWindow(buildTicketHTML(ticket)):undefined} onEdit={()=>openEdit(r)} onDelete={()=>setConfirmDelete(r.id)} can={can}/></td>
             </tr>);})}</tbody>

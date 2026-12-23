@@ -2,25 +2,37 @@
 
 Audit date: 21 December 2026, with a final pass the same day after the money transfers service was added. Scope: the app's code in `src/`, the `admin-users` Edge Function, the SQL scripts in `supabase/`, and the Supabase REST calls the app makes. The database itself was not inspected: the Supabase project the app uses (`gyxyivbxrheyoisermei`) isn't in the Supabase account connected during the audit.
 
-## Where the audit stands
+## Second audit, 23 December 2026
 
-- **App: done.** Every fix that can be made in the app's code is made and live on Vercel.
-- **Database: steps pending.** Items 1 to 5a only take full effect once their scripts run and the `admin-users` function is deployed. Until then, anyone can still write to the database with the public key (item 1) and anyone can still create an account (item 2). The checklist below lists the steps in order.
-- **Not yet checked: the live database.** The scripts were tested against a local Postgres set up like Supabase, not against this project. Its actual tables, access rules and any other tools writing to it haven't been seen. See "To finish the audit" at the end.
+The database is running again, and this time the live database, the `admin-users` function and the live site were checked as well as the code. Every item marked "to do" or "pending" in the first audit below has since been done, and public sign-up is off.
 
-## Current status: the database is paused (21 December 2026)
+What was found and fixed:
 
-The Supabase project (`gyxyivbxrheyoisermei`) is paused, and Supabase requires a Pro plan to bring it back. The site on Vercel (https://perwaani-app-travel.vercel.app) is up to date with `main` and still opens, but signing in and loading or saving records fail until the project is running again. Nothing in the app needs to change for that.
+| Problem | Fix |
+|---|---|
+| Cancelled bookings counted as income, debt and passengers | Listed, but left out of every total, flight load and invoice |
+| Paid-out transfers could be altered, and refunded ones reopened and paid again | Locked in the database; only the remarks can change |
+| Pay out gave no warning when the sender still owed money | Shows the amount and needs a tick |
+| Two people editing one record overwrote each other | Each record has `updated_at`; a save from an old copy is refused |
+| A save whose reply was lost was entered twice on retry | The ID is made when the form opens, so a retry finds the first save |
+| The database accepted negative amounts, or more paid than billed | `CHECK` limits on every register |
+| Booking tickets took "Pending" from the booking although paid | Ticket status follows the money |
+| Invoices trusted the browser's totals and couldn't be found again | The database works them out and keeps a copy; the Invoices page lists and reprints them, with paid and balance |
+| A brief network failure signed people out | They stay signed in unless Supabase refuses the session |
+| Records loaded once and never updated | Refreshed on returning to the page and every 5 minutes |
+| No record of who changed or deleted what | `change_log`, shown to admins on the History page |
+| Passwords couldn't be changed or reset | Change password for everyone, Reset password for admins, 8 characters or more |
+| No browser security headers | Set in `vercel.json` |
 
-Once the project is running again, in this order:
+## Database scripts
 
-1. Check that signing in works and the registers load.
-2. Run `supabase/secure-writes.sql` in the SQL editor (item 1 below), if it hasn't been run yet.
-3. Deploy the `admin-users` Edge Function, then switch off public sign-up (item 2). Steps: `supabase/functions/admin-users/README.md`.
-4. Run `supabase/transfers.sql` (item 5a) so the Transfers page can be used.
-5. Run `supabase/ticket-booking-numbers.sql` (item 5). If it prints a NOTICE about duplicate numbers, fix those records and run it again.
-6. Run `supabase/invoices.sql` (item 4) so invoices can be created. If invoices were already printed this year, set the counter to the highest number used, as the script explains.
-7. Reload the app and record a test transfer, print its receipt, pay it out with the code, then delete it as an admin.
+All of these have been run on the live project. For a new database, run them in this order: `secure-writes.sql`, `ticket-booking-numbers.sql`, `transfers.sql`, `transfers-received-by.sql`, `invoices.sql`, `flights.sql`, `booking-tickets.sql`, `cargo-amount-paid.sql`, `audit-fixes.sql`. Then deploy `admin-users` (see its README). Don't re-run `booking-tickets.sql`, `transfers.sql` or `invoices.sql` on their own afterwards: `audit-fixes.sql` replaces some of their functions, so run it again last.
+
+Still worth doing: switch on "Leaked password protection" under Authentication in Supabase, and test the live site once with an account of each role.
+
+# First audit, 21 December 2026
+
+The rest of this file is kept as a record. Its "to do" steps are done.
 
 ## Needs action, in order of risk
 
@@ -129,11 +141,3 @@ Any script running on the page can read it. That is why the print-window XSS bel
 | Navigation was built from `<div>`s, labels weren't tied to inputs, icon buttons had no names, dialogs ignored Esc and lost focus | Nav uses buttons with `aria-current`. Every input has a linked label. Icon buttons have `aria-label`s. Dialogs trap focus, close on Esc and return focus to the opener. Focus rings are visible. Reduced-motion settings are respected. |
 | A token refresh reloaded every table | Data loads once per signed-in user. |
 | `.alert` class used but never defined, unused `App.css`, and a test that looked for "learn react" | Removed or replaced. `npm test` checks the sign-in screen. |
-
-## To finish the audit
-
-Once Supabase is running again:
-
-1. Work through the checklist at the top.
-2. Review the live database: its tables, access rules (RLS policies), Edge Functions and Authentication settings, to confirm they match what the scripts set up and that nothing else writes to the tables. This needs read access to the project.
-3. Test the live site end to end with one account per role (admin, manager, staff, viewer): cargo, tickets, bookings, a transfer from saving to payout, an invoice, and adding and removing a user.

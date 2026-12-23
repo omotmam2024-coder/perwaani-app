@@ -1,7 +1,7 @@
 import { useState } from "react";
 import { ConfirmModal, Drawer, ErrorSummary, Field, Icon, PageHead, PaySummary, PhoneTotals, RegisterEmpty, RegisterTools, Route, RowActions, SaveButton, StatusPill, TagId, ctl } from "../components/ui";
 import { OWED_EPS, calcBal, calcPaid, fmt, niceDate, usd } from "../lib/format";
-import { saveWithPaid, toDB } from "../lib/records";
+import { counted, fromDB, isCancelled, saveRecord, toDB } from "../lib/records";
 import { collapseRow, useRowFlash } from "../lib/motion";
 import { sb } from "../lib/supabase";
 import { V, blockSci, paidRule } from "../lib/validate";
@@ -15,7 +15,7 @@ import { buildTicketHTML, printInNewWindow } from "../print/print";
    that can be edited or deleted here.
 ══════════════════════════════════════════════ */
 export function Ticketing({ data, setData, bookings, toast, can, onEditBooking, onNavigate }) {
-  const [showForm,setShowForm]=useState(false),[search,setSearch]=useState(""),[editing,setEditing]=useState(null),[saving,setSaving]=useState(false);
+  const [showForm,setShowForm]=useState(false),[search,setSearch]=useState(""),[saving,setSaving]=useState(false);
   const [confirmDelete,setConfirmDelete]=useState(null);
   const flash=useRowFlash();
   const [owedOnly,setOwedOnly]=useState(false);
@@ -40,17 +40,16 @@ export function Ticketing({ data, setData, bookings, toast, can, onEditBooking, 
     setErrors(e);
     return Object.keys(e).length === 0;
   };
-  const close=()=>{setShowForm(false);setEditing(null);setErrors({});};
+  const close=()=>{setShowForm(false);setErrors({});};
   const submit=async(ev)=>{
     ev && ev.preventDefault();
     if(!validate()) return;
     setSaving(true);
     try{
-      const id=editing,row={...form,id};
-      await saveWithPaid("update","tickets",id,toDB.tickets(row),toast);
-      setData(d=>d.map(r=>r.id===id?row:r));
+      const row=fromDB.tickets(await saveRecord("tickets",toDB.tickets(form),{editing:true,updatedAt:form.updatedAt}));
+      setData(d=>d.map(r=>r.id===row.id?row:r));
       toast(`Ticket #${row.ticketNo} updated`,"success");
-      flash(id);
+      flash(row.id);
       close();
     }catch(e){toast("Couldn't save: "+e.message,"error");}
     setSaving(false);
@@ -66,12 +65,13 @@ export function Ticketing({ data, setData, bookings, toast, can, onEditBooking, 
     }catch(e){toast("Couldn't delete: "+e.message,"error");}
   };
   const bookingNo=r=>r.fromBooking&&(bookings.find(b=>b.id===r.fromBooking)?.bookingId||"");
-  const openEdit=r=>{if(r.fromBooking){onEditBooking(r.fromBooking);return;}setForm(r);setEditing(r.id);setErrors({});setShowForm(true);};
+  const openEdit=r=>{if(r.fromBooking){onEditBooking(r.fromBooking);return;}setForm(r);setErrors({});setShowForm(true);};
   const q=search.toLowerCase();
-  const filtered=data.filter(r=>[r.passengerName,r.ticketNo,bookingNo(r),r.phone,r.from,r.to,r.flightNo].some(v=>String(v??"").toLowerCase().includes(q))&&(!owedOnly||calcBal(r.fees,r.amountPaid)>OWED_EPS));
-  const totalFees=filtered.reduce((s,r)=>s+Number(r.fees||0),0);
-  const totalPaid=filtered.reduce((s,r)=>s+calcPaid(r.fees,r.amountPaid),0),totalBal=filtered.reduce((s,r)=>s+calcBal(r.fees,r.amountPaid),0);
-  const allOwed=data.reduce((s,r)=>s+calcBal(r.fees,r.amountPaid),0);
+  const filtered=data.filter(r=>[r.passengerName,r.ticketNo,bookingNo(r),r.phone,r.from,r.to,r.flightNo].some(v=>String(v??"").toLowerCase().includes(q))&&(!owedOnly||!isCancelled(r)&&calcBal(r.fees,r.amountPaid)>OWED_EPS));
+  const live=counted(filtered);
+  const totalFees=live.reduce((s,r)=>s+Number(r.fees||0),0);
+  const totalPaid=live.reduce((s,r)=>s+calcPaid(r.fees,r.amountPaid),0),totalBal=live.reduce((s,r)=>s+calcBal(r.fees,r.amountPaid),0);
+  const allOwed=counted(data).reduce((s,r)=>s+calcBal(r.fees,r.amountPaid),0);
   const f=(k)=>({value:form[k]??"",onChange:e=>set(k,e.target.value)});
 
   return (
@@ -87,7 +87,7 @@ export function Ticketing({ data, setData, bookings, toast, can, onEditBooking, 
       ) : (
         <div className="panel"><div className="table-wrap register"><table>
           <thead><tr><th className="c-ph">Ticket</th><th>Passenger</th><th className="c-ph">Route</th><th className="c-lo">Flight</th><th className="c-ph">Date</th><th className="c-lo">Departs</th><th className="r c-ph">Fee (USD)</th><th className="r c-ph">Paid</th><th className="r">Balance<span className="s-ph"> (USD)</span></th><th className="c-ph">Status</th><th className="r"><span className="sr-only">Actions</span></th></tr></thead>
-          <tbody>{filtered.map(r=>{const bal=calcBal(r.fees,r.amountPaid);return(
+          <tbody>{filtered.map(r=>{const off=isCancelled(r),bal=off?0:calcBal(r.fees,r.amountPaid);return(
             <tr key={r.id} data-row={r.id}>
               <td className="c-ph"><TagId>#{r.ticketNo}</TagId>{r.fromBooking&&<div className="who-sub">{bookingNo(r)}</div>}</td>
               <td><div className="who">{r.passengerName||"—"}</div><div className="who-sub">{r.phone}</div>
@@ -98,7 +98,7 @@ export function Ticketing({ data, setData, bookings, toast, can, onEditBooking, 
               <td className="date c-lo">{r.departureTime||"—"}</td>
               <td className="r amt c-ph" style={{fontWeight:600}}>{fmt(r.fees)}</td>
               <td className="r amt c-ph">{fmt(calcPaid(r.fees,r.amountPaid))}</td>
-              <td className={`r amt ${bal>OWED_EPS?"owed":"settled"}`}>{bal>OWED_EPS?fmt(bal):"Paid"}<div className="who-sub s-ph">{bal>OWED_EPS?"of ":""}{fmt(r.fees)}</div></td>
+              <td className={`r amt ${bal>OWED_EPS?"owed":"settled"}`}>{bal>OWED_EPS?fmt(bal):off?"Cancelled":"Paid"}<div className="who-sub s-ph">{bal>OWED_EPS?"of ":""}{fmt(r.fees)}</div></td>
               <td className="c-ph"><StatusPill status={r.paymentStatus}/></td>
               <td><RowActions label={r.fromBooking?`booking for ticket ${r.ticketNo}`:`ticket ${r.ticketNo}`} onPrint={()=>printInNewWindow(buildTicketHTML(r))} onEdit={()=>openEdit(r)} onDelete={r.fromBooking?undefined:()=>setConfirmDelete(r.id)} can={can}/></td>
             </tr>);})}</tbody>

@@ -1,10 +1,11 @@
 # admin-users Edge Function
 
-Adds and removes Perwaani users on the server. With it in place, public sign-up can be switched off, so nobody can create an account on their own.
+Adds and removes Perwaani users, and resets their passwords, on the server. With it in place, public sign-up can be switched off, so nobody can create an account on their own.
 
-- Only a signed-in **admin** can add or remove users. Everyone else is refused.
+- Only a signed-in **admin** can manage users. Everyone else is refused.
 - **Adding** creates the login and the profile (name and role) together. If the profile can't be saved, the login is removed again, so no half-made account is left behind.
 - **Removing** deletes the profile and the login, so the person can't sign in at all. An admin can't remove their own account.
+- **Resetting a password** sets a new one of at least 8 characters. Admins change their own with **Change password** in the menu, which asks for the current one.
 - The service-role key it uses is provided by Supabase on the server and never reaches the browser.
 
 Role changes still happen in the app directly; `supabase/secure-writes.sql` limits them to admins.

@@ -22,6 +22,7 @@ Perwaani's cargo, ticketing, bookings, money transfer and invoicing app. React w
 - `src/components/`: shared UI pieces and the global search
 - `src/lib/`: Supabase access, formatting, validation, hooks and transfer rules
 - `src/print/`: the printed invoice, ticket and transfer receipt
-- `supabase/`: database scripts and the admin-users Edge Function; see `AUDIT.md` for what to run
+- `supabase/`: database scripts and the admin-users Edge Function. `AUDIT.md` lists the scripts in the order to run them on a new database
+- `vercel.json`: the build settings and the browser security headers. A new outside service (fonts, APIs) must be added to its `Content-Security-Policy`, or the browser blocks it
 
 Pushing to `main` deploys to Vercel.

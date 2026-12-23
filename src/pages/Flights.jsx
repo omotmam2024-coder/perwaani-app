@@ -3,6 +3,7 @@ import { ConfirmModal, Drawer, Field, Icon, PageHead, SaveButton, ctl } from "..
 import { fmt, niceDate, uid, usd } from "../lib/format";
 import { flightFromDB, flightLoad, flightProfit, flightToDB, loadCandidates, unflown } from "../lib/flights";
 import { collapseRow, useRowFlash } from "../lib/motion";
+import { saveRecord } from "../lib/records";
 import { sb } from "../lib/supabase";
 import { V } from "../lib/validate";
 import { printFlightSheet } from "../print/flightSheet";
@@ -60,7 +61,7 @@ function LoadGroup({ kind, items, selected, onToggle, onToggleAll }) {
 export function Flights({ flights, cargo, tickets, bookings, setFlights, setCargo, setTickets, setBookings, toast, can, missing, loadError, userName }) {
   const data = { cargo, tickets, bookings };
   const setters = { cargo: setCargo, tickets: setTickets, bookings: setBookings };
-  const emptyDraft = () => ({ id: null, flightDate: localToday(), route: "Juba → Pochalla", operator: "", hireUsd: "", otherCostsUsd: "", otherCostsNote: "", rateSspPerUsd: "" });
+  const emptyDraft = () => ({ id: null, newId: uid("FLT"), flightDate: localToday(), route: "Juba → Pochalla", operator: "", hireUsd: "", otherCostsUsd: "", otherCostsNote: "", rateSspPerUsd: "" });
   const [showForm, setShowForm] = useState(false), [draft, setDraft] = useState(emptyDraft);
   const [sel, setSel] = useState({ cargo: new Set(), tickets: new Set(), bookings: new Set() });
   const flash = useRowFlash();
@@ -115,18 +116,12 @@ export function Flights({ flights, cargo, tickets, bookings, setFlights, setCarg
     setSaving(true);
     let id = draft.id;
     try {
-      const row = flightToDB({ ...draft, id: id || uid("FLT") });
-      if (id) {
-        await sb.update("flights", id, row);
-      } else {
-        id = row.id;
-        const res = await sb.insert("flights", row);
-        const first = Array.isArray(res) ? res[0] : res;
-        if (first) Object.assign(row, first);
-      }
+      const wanted = flightToDB({ ...draft, id: id || draft.newId });
+      const row = { ...wanted, ...await saveRecord("flights", wanted, { editing: !!id, updatedAt: draft.updatedAt }) };
+      id = row.id;
       const f = flightFromDB(row);
       setFlights(list => list.some(x => x.id === id) ? list.map(x => x.id === id ? f : x) : [f, ...list]);
-      setDraft(d => ({ ...d, id }));
+      setDraft(d => ({ ...d, id, updatedAt: f.updatedAt }));
       setSaved(true);
     } catch (e) {
       toast("Couldn't save the flight: " + e.message, "error");

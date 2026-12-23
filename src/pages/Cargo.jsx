@@ -1,7 +1,7 @@
 import { useState } from "react";
 import { ConfirmModal, Drawer, ErrorSummary, Field, Icon, PageHead, PaySummary, PhoneTotals, RegisterEmpty, RegisterTools, RowActions, SaveButton, ctl } from "../components/ui";
 import { OWED_EPS, calcBal, calcPaid, fmt, money, niceDate, today, uid } from "../lib/format";
-import { saveWithPaid, toDB } from "../lib/records";
+import { fromDB, saveRecord, toDB } from "../lib/records";
 import { collapseRow, useRowFlash } from "../lib/motion";
 import { sb } from "../lib/supabase";
 import { V, blockSci, paidRule } from "../lib/validate";
@@ -10,7 +10,7 @@ import { V, blockSci, paidRule } from "../lib/validate";
 /* ══════════════════════════════════════════════
    CARGO REGISTER
 ══════════════════════════════════════════════ */
-export const CARGO_ITEMS = ["Clothes","M-items","Starlink","P-solar","S-battery","Cooking Oil","Dry Split Ginger","Ciggarettes","Onion","Garlic","Soda","G-Paste","Chairs","Electronics","Food Items","Documents","Other"];
+export const CARGO_ITEMS = ["Clothes","M-items","Starlink","P-solar","S-battery","Cooking Oil","Dry Split Ginger","Cigarettes","Onion","Garlic","Soda","G-Paste","Chairs","Electronics","Food Items","Documents","Other"];
 
 export const PAY_METHODS = ["Cash","Mobile Money","Bank Transfer","Credit","Ethiopia Birr"];
 
@@ -23,7 +23,7 @@ export function CargoRegister({ data, setData, toast, can }) {
   const emptyForm={receivingDate:today(),description:"",unitKg:"",unitPrice:"",qty:"",senderName:"",senderLocation:"",senderContact:"",receiverName:"",receiverLocation:"",receiverContact:"",paymentMethod:"Cash",amount:"",amountPaid:""};
   const [form,setForm]=useState(emptyForm),[errors,setErrors]=useState({});
   // unit price × qty fills in the amount
-  const set=(k,v)=>setForm(f=>{const nf={...f,[k]:v};if(k==="unitPrice"||k==="qty"){const p=parseFloat(k==="unitPrice"?v:nf.unitPrice)||0,q=parseFloat(k==="qty"?v:nf.qty)||0;nf.amount=p*q||"";}return nf;});
+  const set=(k,v)=>setForm(f=>{const nf={...f,[k]:v};if(k==="unitPrice"||k==="qty"){const p=parseFloat(k==="unitPrice"?v:nf.unitPrice)||0,q=parseFloat(k==="qty"?v:nf.qty)||0;nf.amount=Math.round(p*q*100)/100||"";}return nf;});
   const validate = () => {
     const e = V.run([
       ["receivingDate",  () => V.date(form.receivingDate)],
@@ -46,19 +46,10 @@ export function CargoRegister({ data, setData, toast, can }) {
     if(!validate()) return;
     setSaving(true);
     try{
-      if(editing){
-        const row={...form,id:editing};
-        await saveWithPaid("update","cargo",editing,toDB.cargo(row),toast);
-        setData(d=>d.map(r=>r.id===editing?row:r));
-        flash(row.id);
-        toast("Cargo entry updated","success");
-      } else {
-        const row={...form,id:uid("CRG")};
-        await saveWithPaid("insert","cargo",null,toDB.cargo(row),toast);
-        setData(d=>[row,...d]);
-        flash(row.id);
-        toast("Cargo received","success");
-      }
+      const row=fromDB.cargo(await saveRecord("cargo",toDB.cargo(form),{editing:!!editing,updatedAt:form.updatedAt}));
+      setData(d=>d.some(r=>r.id===row.id)?d.map(r=>r.id===row.id?row:r):[row,...d]);
+      flash(row.id);
+      toast(editing?"Cargo entry updated":"Cargo received","success");
       close();setForm(emptyForm);
     }catch(e){toast("Couldn't save: "+e.message,"error");}
     setSaving(false);
@@ -73,7 +64,7 @@ export function CargoRegister({ data, setData, toast, can }) {
       toast("Cargo entry deleted","success");
     }catch(e){toast("Couldn't delete: "+e.message,"error");}
   };
-  const openNew=()=>{setForm(emptyForm);setEditing(null);setErrors({});setShowForm(true);};
+  const openNew=()=>{setForm({...emptyForm,id:uid("CRG")});setEditing(null);setErrors({});setShowForm(true);};
   const openEdit=r=>{setForm(r);setEditing(r.id);setErrors({});setShowForm(true);};
   const q=search.toLowerCase();
   const filtered=data.filter(r=>[r.senderName,r.receiverName,r.senderContact,r.receiverContact,r.id,r.description].some(v=>String(v??"").toLowerCase().includes(q))&&(!owedOnly||calcBal(r.amount,r.amountPaid)>OWED_EPS));

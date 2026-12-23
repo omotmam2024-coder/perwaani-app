@@ -10,6 +10,7 @@ function world() {
     { id: 2, auth_id: "s-1", email: "staff@perwaani.com", full_name: "Simon Staff", role: "staff" },
   ];
   const tokens: Record<string, string> = { "Bearer ADMIN": "a-1", "Bearer STAFF": "s-1" };
+  const passwords: Record<string, string> = {};
   let failProfileInsert = false;
   const deps: Deps = {
     async caller(h) { return tokens[h] ? { id: tokens[h] } : null; },
@@ -18,6 +19,7 @@ function world() {
       if ([...logins.values()].includes(email)) return { error: "A user with this email address has already been registered" };
       const id = `u-${logins.size + 1}`; logins.set(id, email); return { id };
     },
+    async setPassword(id, pw) { passwords[id] = pw; return {}; },
     async deleteLogin(id) { logins.delete(id); return {}; },
     async insertProfile(p) {
       if (failProfileInsert) return { error: "insert failed" };
@@ -26,7 +28,7 @@ function world() {
     async findProfile(id) { return profiles.find(p => p.id === id) ?? null; },
     async deleteProfile(id) { profiles.splice(profiles.findIndex(p => p.id === id), 1); return {}; },
   };
-  return { deps, logins, profiles, breakInsert: () => { failProfileInsert = true; } };
+  return { deps, logins, profiles, passwords, breakInsert: () => { failProfileInsert = true; } };
 }
 
 const call = (deps: Deps, token: string | null, body: unknown) =>
@@ -36,7 +38,7 @@ const call = (deps: Deps, token: string | null, body: unknown) =>
     body: JSON.stringify(body),
   }), deps);
 
-const newUser = { action: "create", email: "New@Perwaani.com ", full_name: " Nyakuoth Riek ", password: "secret1", role: "staff" };
+const newUser = { action: "create", email: "New@Perwaani.com ", full_name: " Nyakuoth Riek ", password: "secret12", role: "staff" };
 
 test("signed-out callers are refused", async () => {
   const w = world();
@@ -114,4 +116,17 @@ test("browser preflight is answered", async () => {
   const res = await handle(new Request("http://x/admin-users", { method: "OPTIONS" }), w.deps);
   assert.equal(res.status, 200);
   assert.match(res.headers.get("Access-Control-Allow-Headers") ?? "", /authorization/);
+});
+
+test("an admin can reset someone else's password, and nobody else can", async () => {
+  const w = world();
+  const body = { action: "reset_password", id: 2, password: "new-secret" };
+  assert.equal((await call(w.deps, "Bearer STAFF", { ...body, id: 1 })).status, 403);
+  assert.equal((await call(w.deps, null, body)).status, 401);
+  assert.equal((await call(w.deps, "Bearer ADMIN", { ...body, password: "short12" })).status, 400);
+  assert.equal((await call(w.deps, "Bearer ADMIN", { ...body, id: 1 })).status, 400);
+  assert.equal((await call(w.deps, "Bearer ADMIN", { ...body, id: 99 })).status, 404);
+  assert.deepEqual(w.passwords, {});
+  assert.equal((await call(w.deps, "Bearer ADMIN", body)).status, 200);
+  assert.deepEqual(w.passwords, { "s-1": "new-secret" });
 });

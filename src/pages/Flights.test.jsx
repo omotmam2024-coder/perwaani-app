@@ -71,7 +71,7 @@ test('saving inserts the flight then links the ticked cargo', async () => {
   await user.click(screen.getByRole('checkbox', { name: /Sender c2/ }));
   await user.click(screen.getByRole('button', { name: /Save flight/ }));
   await waitFor(() => expect(sb.rpc).toHaveBeenCalled());
-  expect(sb.insert).toHaveBeenCalledWith('flights', expect.objectContaining({ route: 'Juba → Pochalla', flight_date: '2026-12-22' }));
+  expect(sb.insert).toHaveBeenCalledWith('flights', expect.objectContaining({ route: 'Juba → Pochalla', flight_date: '2026-12-22' }), '');
   const id = sb.insert.mock.calls[0][1].id;
   const args = sb.rpc.mock.calls[0];
   expect(args[0]).toBe('set_flight_load');

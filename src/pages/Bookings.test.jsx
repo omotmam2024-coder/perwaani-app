@@ -6,7 +6,7 @@ import { beforeEach, expect, test, vi } from "vitest";
 vi.mock("../lib/supabase", () => ({ sb: { insert: vi.fn(), update: vi.fn(), remove: vi.fn(), selectWhere: vi.fn() } }));
 vi.mock("../print/print", async importOriginal => ({ ...(await importOriginal()), printInNewWindow: vi.fn() }));
 import { flightProfit } from "../lib/flights";
-import { ownMoney, saveWithPaid } from "../lib/records";
+import { counted, ownMoney } from "../lib/records";
 import { sb } from "../lib/supabase";
 import { printInNewWindow } from "../print/print";
 import { Bookings } from "./Bookings";
@@ -36,7 +36,7 @@ async function book() {
 }
 
 test("saving a booking shows the ticket the database issued, and the app never writes one", async () => {
-  sb.insert.mockResolvedValue([{ booking_id: "BKG-0007" }]);
+  sb.insert.mockImplementation(async (_t, row) => [{ ...row, booking_id: "BKG-0007" }]);
   sb.selectWhere.mockImplementation(async (_t, _c, id) => [{ id: "TKT-" + id, from_booking: id, ticket_no: 1026, passenger_name: "Akol Deng", fees: 300 }]);
   const toast = vi.fn();
   render(<BookingsPage toast={toast}/>);
@@ -50,7 +50,7 @@ test("saving a booking shows the ticket the database issued, and the app never w
 });
 
 test("a booking stays saved, and isn't reported as failed, when its ticket can't be read", async () => {
-  sb.insert.mockResolvedValue([{ booking_id: "BKG-0007" }]);
+  sb.insert.mockImplementation(async (_t, row) => [{ ...row, booking_id: "BKG-0007" }]);
   sb.selectWhere.mockRejectedValue(new Error("offline"));
   const toast = vi.fn();
   render(<BookingsPage toast={toast}/>);
@@ -92,16 +92,42 @@ test("a booking and its ticket count as one passenger and one payment", () => {
   expect(p.counts.tickets + p.counts.bookings).toBe(2);
 });
 
-test("before the database script is run, saving drops only the missing columns", async () => {
-  const missing = new Set(["amount_paid", "remarks"]);
-  sb.insert.mockImplementation(async (_t, row) => {
-    const bad = Object.keys(row).find(k => missing.has(k));
-    if (bad) throw new Error(`Could not find the '${bad}' column of 'bookings' in the schema cache`);
-    return [row];
-  });
-  const toast = vi.fn();
-  expect(await saveWithPaid("insert", "bookings", null, { id: "B1", total: 5, amount_paid: 5, remarks: "" }, toast)).toEqual([{ id: "B1", total: 5 }]);
-  expect(toast).toHaveBeenCalledTimes(1);
-  sb.insert.mockRejectedValue(new Error("offline"));
-  await expect(saveWithPaid("insert", "bookings", null, { id: "B1" }, toast)).rejects.toThrow("offline");
+test("a cancelled booking stays listed but isn't counted", () => {
+  const off = { ...booking, id: "B2", bookingId: "BKG-0002", status: "Cancelled" };
+  render(<BookingsPage bookings={[booking, off]}/>);
+  expect(screen.getAllByRole("row").filter(r => /BKG-000/.test(r.textContent))).toHaveLength(2);
+  expect(screen.getByText(/still owed/)).toHaveTextContent("$200 still owed");
+  expect(counted([booking, off])).toEqual([booking]);
+  expect(counted([ticket, { ...ticket, paymentStatus: "Cancelled" }])).toHaveLength(1);
+});
+
+test("trying again after a lost connection sends the same ID", async () => {
+  sb.insert.mockRejectedValueOnce(new Error("No reply")).mockImplementation(async (_t, row) => [{ ...row, booking_id: "BKG-0007" }]);
+  sb.selectWhere.mockResolvedValue([]);
+  render(<BookingsPage/>);
+  await book();
+  await userEvent.click(screen.getByRole("button", { name: "Book and issue ticket" }));
+  const [first, second] = sb.insert.mock.calls.map(c => c[1].id);
+  expect(first).toBeTruthy();
+  expect(second).toBe(first);
+  expect(state.b).toHaveLength(1);
+});
+
+test("leaving a form asks first, but only when something was typed", async () => {
+  render(<BookingsPage/>);
+  await userEvent.click(screen.getAllByRole("button", { name: "New booking" })[0]);
+  await userEvent.keyboard("{Escape}");
+  expect(screen.queryByRole("dialog")).toBeNull();
+  await userEvent.click(screen.getAllByRole("button", { name: "New booking" })[0]);
+  await userEvent.type(screen.getByLabelText(/Passenger name/), "Akol");
+  await userEvent.keyboard("{Escape}");
+  await userEvent.click(within(screen.getByRole("alertdialog")).getByRole("button", { name: "Keep editing" }));
+  expect(screen.getByLabelText(/Passenger name/)).toHaveValue("Akol");
+  await userEvent.keyboard("{Escape}");
+  await userEvent.keyboard("{Escape}");
+  expect(screen.queryByRole("alertdialog")).toBeNull();
+  expect(screen.getByRole("dialog")).toBeInTheDocument();
+  await userEvent.keyboard("{Escape}");
+  await userEvent.click(screen.getByRole("button", { name: "Discard" }));
+  expect(screen.queryByRole("dialog")).toBeNull();
 });

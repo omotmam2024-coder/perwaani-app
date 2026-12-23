@@ -1,7 +1,7 @@
 import { useState } from "react";
 import { Field, Icon, ctl } from "../components/ui";
 import { useTheme } from "../lib/hooks";
-import { SUPABASE_KEY, SUPABASE_URL, auth, saveSession } from "../lib/supabase";
+import { auth, saveSession } from "../lib/supabase";
 import { COMPANY_ADDRESS } from "../print/print";
 
 
@@ -24,18 +24,9 @@ export function LoginScreen({ onLogin }) {
     setLoading(true); setError("");
     try {
       const session = await auth.signIn(email.trim(), password);
-      let role = "viewer", fullName = session.user.email;
-      try {
-        const res = await fetch(
-          `${SUPABASE_URL}/rest/v1/app_users?auth_id=eq.${session.user.id}&select=role,full_name`,
-          { headers: { "apikey": SUPABASE_KEY, "Authorization": `Bearer ${session.access_token}` } }
-        );
-        const users = await res.json();
-        if (Array.isArray(users) && users.length > 0) {
-          role     = users[0].role     || "viewer";
-          fullName = users[0].full_name || session.user.email;
-        }
-      } catch (_) { /* keep defaults */ }
+      const me = await auth.profile(session.user.id, session.access_token);
+      if (!me) throw new Error("This account hasn't been given access yet. Ask your administrator to add you.");
+      const role = me.role || "viewer", fullName = me.full_name || session.user.email;
       const expiresAt = Date.now() + ((session.expires_in || 3600) * 1000);
       const s = { token: session.access_token, refreshToken: session.refresh_token, userId: session.user.id, email: session.user.email, fullName, role, expiresAt };
       saveSession(s);

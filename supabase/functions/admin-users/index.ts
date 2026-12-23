@@ -35,6 +35,10 @@ const deps: Deps = {
     });
     return error || !data.user ? { error: error?.message ?? "The account couldn't be created." } : { id: data.user.id };
   },
+  async setPassword(authId, password) {
+    const { error } = await admin.auth.admin.updateUserById(authId, { password });
+    return error ? { error: error.message } : {};
+  },
   async deleteLogin(authId) {
     const { error } = await admin.auth.admin.deleteUser(authId);
     return error ? { error: error.message } : {};

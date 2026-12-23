@@ -362,3 +362,20 @@ describe("flights report", () => {
     expect(html).not.toContain("2,961.667");
   });
 });
+
+describe("cancelled bookings", () => {
+  const bk = (o) => ({ id: o.id, bookingId: o.id, bookingDate: TODAY, passengerName: "P" + o.id, from: "Juba", to: "Pochalla", total: 300, amountPaid: 100, status: o.status, flightId: "F1" });
+  const data = { ...empty, bookings: [bk({ id: "1", status: "Booked" }), bk({ id: "2", status: "Cancelled" })], flights: [{ id: "F1", flightDate: TODAY, hireUsd: 50, rateSspPerUsd: 1000 }] };
+  it("are listed without money", () => {
+    const s = sec(buildReport("ticketing", "daily", TODAY, data, TODAY), "records")[0];
+    expect(s.rows).toHaveLength(2);
+    expect(s.rows[1]).toMatchObject({ passenger: "P2 (cancelled)", billed: "—", owed: "—" });
+    expect(s.totals.cells).toEqual({ billed: { $: 300 }, paid: { $: 100 }, owed: { $: 200 } });
+    expect(s.note).toMatch(/Cancelled bookings/);
+  });
+  it("don't count towards a flight", () => {
+    const s = sec(buildReport("flights", "daily", TODAY, data, TODAY), "records")[0];
+    expect(s.rows[0].load).toContain("1 passenger");
+    expect(s.rows[0].profit).toEqual({ $: 250 });
+  });
+});

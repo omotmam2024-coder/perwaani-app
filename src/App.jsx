@@ -1,14 +1,16 @@
-import { useCallback, useEffect, useMemo, useState } from "react";
+import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { GlobalSearch } from "./components/GlobalSearch";
+import { PasswordDialog } from "./components/PasswordDialog";
 import { Icon, Toast } from "./components/ui";
 import { useIsMobile, useTheme } from "./lib/hooks";
 import { loadMotion } from "./lib/motion";
-import { fromDB, ownMoney } from "./lib/records";
-import { auth, clearSession, getSession, refreshSession, sb } from "./lib/supabase";
+import { counted, fromDB, ownMoney } from "./lib/records";
+import { auth, clearSession, getSession, refreshSession, saveSession, sb } from "./lib/supabase";
 import { TRANSFER_COLUMNS, transferFromDB } from "./lib/transfers";
 import { Bookings } from "./pages/Bookings";
 import { CargoRegister } from "./pages/Cargo";
 import { Dashboard } from "./pages/Dashboard";
+import { History } from "./pages/History";
 import { Invoice } from "./pages/Invoices";
 import { LoginScreen } from "./pages/Login";
 import { Reports } from "./pages/Reports";
@@ -35,10 +37,13 @@ const NAV = [
     { id:"invoice", label:"Invoices", icon:"invoice" },
     { id:"reports", label:"Reports", icon:"report" },
   ]},
-  { group:"Admin", admin:true, items:[{ id:"users", label:"Users", icon:"users" }] },
+  { group:"Admin", admin:true, items:[{ id:"users", label:"Users", icon:"users" }, { id:"history", label:"History", icon:"history" }] },
 ];
 
-const TITLES = { dashboard:"Dashboard", cargo:"Cargo", ticketing:"Tickets", bookings:"Bookings", flights:"Flights", transfers:"Transfers", invoice:"Invoices", reports:"Reports", users:"Users" };
+const TITLES = { dashboard:"Dashboard", cargo:"Cargo", ticketing:"Tickets", bookings:"Bookings", flights:"Flights", transfers:"Transfers", invoice:"Invoices", reports:"Reports", users:"Users", history:"History" };
+
+const REFRESH_EVERY = 5 * 60 * 1000;   // while the page is in view
+const REFRESH_AFTER = 60 * 1000;       // on coming back to it
 
 
 export default function App() {
@@ -52,8 +57,12 @@ export default function App() {
   const [tickets,setTickets]  = useState([]);
   const [bookings,setBookings]= useState([]);
   const [bookingToOpen,setBookingToOpen]= useState(null);
-  // A booking's ticket is left out wherever money or passengers are counted
+  const [changingPassword,setChangingPassword]= useState(false);
+  // Wherever money or passengers are counted, a booking's own ticket is left
+  // out (it repeats the booking), and so is anything cancelled.
   const paidTickets = useMemo(()=>ownMoney(tickets),[tickets]);
+  const countedTickets = useMemo(()=>counted(paidTickets),[paidTickets]);
+  const countedBookings = useMemo(()=>counted(bookings),[bookings]);
   const [transfers,setTransfers]= useState([]);
   const [transfersMissing,setTransfersMissing]= useState(false);
   const [flights,setFlights]= useState([]);
@@ -61,6 +70,7 @@ export default function App() {
   const [flightsError,setFlightsError]= useState("");
   const [loading,setLoading]  = useState(true);
   const [dbError,setDbError]  = useState(null);
+  const [offline,setOffline]  = useState(false);
   const [toast,setToast]      = useState(null);
   const showToast = useCallback((msg,type="success")=>setToast({msg,type,key:Date.now()}),[]);
   const closeToast = useCallback(()=>setToast(null),[]);
@@ -76,8 +86,10 @@ export default function App() {
   useEffect(() => {
     if (!session?.expiresAt) return;
     const refreshIn = session.expiresAt - Date.now() - 5 * 60 * 1000;
-    if (refreshIn <= 0) { refreshSession(); return; }
-    const t = setTimeout(() => refreshSession(), refreshIn);
+    let t;
+    // Can't reach Supabase? Stay signed in and try again shortly.
+    const renew = () => refreshSession().then(s => { if (!s) t = setTimeout(renew, 30000); }, () => { /* signed out */ });
+    t = setTimeout(renew, Math.max(0, refreshIn));
     return () => clearTimeout(t);
   }, [session]);
 
@@ -105,33 +117,86 @@ export default function App() {
     return () => document.removeEventListener("keydown", onKey);
   }, [mobileSideOpen]);
 
-  // Session-scoped data load. Keyed on the user, not the whole session object,
-  // so a silent token refresh doesn't reload every table.
+  // Records are loaded once per signed-in user (keyed on the user, so a silent
+  // token renewal doesn't reload them), then kept up to date quietly.
   const userId = session?.userId;
-  useEffect(()=>{
-    if (!userId) return;
-    loadMotion();
-    setLoading(true); setDbError(null);
-    Promise.all([
+  const edits = useRef(0), loadedAt = useRef(0);
+  // Pages change the lists through these, so a refresh that was already on its
+  // way when something was saved here can tell it's out of date.
+  const local = set => v => { edits.current++; set(v); };
+
+  const fetchAll = useCallback(async () => {
+    const [c,t,b,tr,fl] = await Promise.all([
       sb.select("cargo").then(r=>r.map(fromDB.cargo)),
       sb.select("tickets").then(r=>r.map(fromDB.tickets)),
       sb.select("bookings").then(r=>r.map(fromDB.bookings)),
       // Transfers are loaded on their own: until supabase/transfers.sql has been
       // run the table doesn't exist, and that mustn't stop the rest of the app.
-      sb.select("transfers","",TRANSFER_COLUMNS).then(r=>({ rows:r.map(transferFromDB) }), e=>({ error:e })),
+      sb.select("transfers",TRANSFER_COLUMNS).then(r=>({ rows:r.map(transferFromDB) }), e=>({ error:e })),
       // Flights are loaded on their own too (supabase/flights.sql).
       sb.select("flights").then(r=>({ rows:r.map(flightFromDB) }), e=>({ error:e })),
-    ]).then(([c,t,b,tr,fl])=>{
-      setCargo(c);setTickets(t);setBookings(b);
-      if (tr.rows) { setTransfers(tr.rows); setTransfersMissing(false); }
-      else if (/PGRST205|42P01|does not exist|Could not find the table/.test(tr.error.message)) setTransfersMissing(true);
-      else throw tr.error;
+    ]);
+    const missing = e => /PGRST205|42P01|does not exist|Could not find the table/.test(e.message);
+    if (tr.error && !missing(tr.error)) throw tr.error;
+    return () => {
+      setCargo(c); setTickets(t); setBookings(b);
+      if (tr.rows) { setTransfers(tr.rows); setTransfersMissing(false); } else setTransfersMissing(true);
       if (fl.rows) { setFlights(fl.rows); setFlightsMissing(false); setFlightsError(""); }
-      else if (/PGRST205|42P01|does not exist|Could not find the table/.test(fl.error.message)) setFlightsMissing(true);
+      else if (missing(fl.error)) setFlightsMissing(true);
       else setFlightsError(fl.error.message);
-      setLoading(false);
-    })
-    .catch(e=>{setDbError(e.message);setLoading(false);});
+      loadedAt.current = Date.now();
+    };
+  }, []);
+
+  useEffect(()=>{
+    if (!userId) return undefined;
+    let live = true;
+    loadMotion();
+    setLoading(true); setDbError(null); setOffline(false);
+    fetchAll().then(show => { if (live) { show(); setLoading(false); } })
+      .catch(e => { if (live) { setDbError(e.message); setLoading(false); } });
+    return () => { live = false; };
+  },[userId, fetchAll]);
+
+  // Quiet refresh: other people's changes appear without a reload. Open forms
+  // keep what's typed in them, and a failure leaves the lists as they are.
+  useEffect(()=>{
+    if (!userId || loading || dbError) return undefined;
+    let live = true, busy = false;
+    const refresh = async () => {
+      if (busy || document.hidden) return;
+      busy = true;
+      const before = edits.current;
+      try {
+        const show = await fetchAll();
+        if (live) { setOffline(false); if (edits.current === before) show(); }
+      } catch { if (live) setOffline(true); }
+      busy = false;
+    };
+    const back = () => { if (Date.now() - loadedAt.current > REFRESH_AFTER) refresh(); };
+    const every = setInterval(refresh, REFRESH_EVERY);
+    document.addEventListener("visibilitychange", back);
+    window.addEventListener("focus", back);
+    window.addEventListener("online", refresh);
+    window.addEventListener("pw-stale", refresh);
+    return () => { live = false; clearInterval(every); document.removeEventListener("visibilitychange", back); window.removeEventListener("focus", back); window.removeEventListener("online", refresh); window.removeEventListener("pw-stale", refresh); };
+  },[userId, loading, dbError, fetchAll]);
+
+  // The role can change while someone stays signed in. Only the screen follows
+  // it: the database checks the current role on every request anyway.
+  useEffect(()=>{
+    if (!userId) return undefined;
+    let live = true;
+    sb.selectWhere("app_users","auth_id",userId,"role,full_name").then(([me])=>{
+      const s = getSession();
+      if (!live || !s) return;
+      if (!me) { clearSession(); setSession(null); return; }   // the account was removed
+      if (me.role !== s.role || (me.full_name && me.full_name !== s.fullName)) {
+        const next = { ...s, role:me.role, fullName:me.full_name || s.fullName };
+        saveSession(next); setSession(next);
+      }
+    }, () => { /* keep the role from sign-in */ });
+    return () => { live = false; };
   },[userId]);
 
   useEffect(() => { document.title = session ? `${TITLES[page] || "Perwaani"} | Perwaani` : "Sign in | Perwaani"; }, [page, session]);
@@ -176,6 +241,7 @@ export default function App() {
               <div className="rail-user-role">{roleLabel(session.role)}</div>
             </div>
           </div>
+          <button type="button" className="rail-signout" onClick={()=>setChangingPassword(true)} aria-label="Change password"><Icon name="key" size={16}/><span className="rail-label">Change password</span></button>
           <button type="button" className="rail-signout" onClick={handleLogout} aria-label="Sign out"><Icon name="logout" size={16}/><span className="rail-label">Sign out</span></button>
         </div>
       </aside>
@@ -189,8 +255,8 @@ export default function App() {
             </button>
           <div className="topbar-search"><GlobalSearch onNavigate={navigate}/></div>
           <div className="topbar-tools">
-            <span className={`status-dot${dbError?" error":""}`} title={dbError?"Can't reach the database":"Connected to the database"}>
-              <span>{dbError ? "Offline" : "Live"}</span>
+            <span className={`status-dot${dbError||offline?" error":""}`} title={dbError||offline?"Can't reach the database":"Connected to the database"}>
+              <span>{dbError||offline ? "Offline" : "Live"}</span>
             </span>
             {page!=="dashboard" && <span className="topbar-date">{new Date().toLocaleDateString("en-GB",{weekday:"short",day:"numeric",month:"short",year:"numeric"})}</span>}
             <button type="button" className="theme-switch" onClick={toggleTheme} aria-label={theme==="dark"?"Switch to light mode":"Switch to dark mode"} title={theme==="dark"?"Light mode":"Dark mode"}>
@@ -211,19 +277,22 @@ export default function App() {
             </div>
           ) : (
             <>
-              {page==="dashboard" && <Dashboard cargo={cargo} tickets={paidTickets} bookings={bookings} transfers={transfers} flights={flights} transfersMissing={transfersMissing} onNavigate={navigate} userName={session.fullName}/>}
-              {page==="cargo"     && <CargoRegister data={cargo}    setData={setCargo}    toast={showToast} can={can}/>}
-              {page==="ticketing" && <Ticketing     data={tickets}  setData={setTickets} bookings={bookings} onEditBooking={editBooking} onNavigate={navigate} toast={showToast} can={can}/>}
-              {page==="bookings"  && <Bookings      data={bookings} setData={setBookings} tickets={tickets} setTickets={setTickets} openId={bookingToOpen} toast={showToast} can={can}/>}
-              {page==="flights"   && <Flights flights={flights} cargo={cargo} tickets={paidTickets} bookings={bookings} setFlights={setFlights} setCargo={setCargo} setTickets={setTickets} setBookings={setBookings} toast={showToast} can={can} missing={flightsMissing} loadError={flightsError} userName={session.fullName}/>}
-              {page==="transfers" && <Transfers     data={transfers} setData={setTransfers} toast={showToast} can={can} missing={transfersMissing}/>}
-              {page==="invoice"   && <Invoice cargo={cargo} tickets={paidTickets} bookings={bookings} toast={showToast} can={can}/>}
+              {page==="dashboard" && <Dashboard cargo={cargo} tickets={countedTickets} bookings={countedBookings} transfers={transfers} flights={flights} transfersMissing={transfersMissing} onNavigate={navigate} userName={session.fullName}/>}
+              {page==="cargo"     && <CargoRegister data={cargo}    setData={local(setCargo)}    toast={showToast} can={can}/>}
+              {page==="ticketing" && <Ticketing     data={tickets}  setData={local(setTickets)} bookings={bookings} onEditBooking={editBooking} onNavigate={navigate} toast={showToast} can={can}/>}
+              {page==="bookings"  && <Bookings      data={bookings} setData={local(setBookings)} tickets={tickets} setTickets={local(setTickets)} openId={bookingToOpen} toast={showToast} can={can}/>}
+              {page==="flights"   && <Flights flights={flights} cargo={cargo} tickets={countedTickets} bookings={countedBookings} setFlights={local(setFlights)} setCargo={local(setCargo)} setTickets={local(setTickets)} setBookings={local(setBookings)} toast={showToast} can={can} missing={flightsMissing} loadError={flightsError} userName={session.fullName}/>}
+              {page==="transfers" && <Transfers     data={transfers} setData={local(setTransfers)} toast={showToast} can={can} missing={transfersMissing}/>}
+              {page==="invoice"   && <Invoice cargo={cargo} tickets={countedTickets} bookings={countedBookings} toast={showToast} can={can}/>}
               {page==="reports"   && <Reports cargo={cargo} tickets={paidTickets} bookings={bookings} transfers={transfers} transfersMissing={transfersMissing} flights={flights} flightsMissing={flightsMissing} flightsError={flightsError} userName={session.fullName}/>}
               {page==="users"     && isAdmin && <UserManagement session={session} toast={showToast}/>}
+              {page==="history"   && isAdmin && <History/>}
             </>
           )}
         </main>
       </div>
+      {changingPassword && <PasswordDialog own title="Change your password" onClose={()=>setChangingPassword(false)}
+        onSave={async (next,current)=>{ await auth.changePassword(session.email,current,next); setChangingPassword(false); showToast("Password changed","success"); }}/>}
       {toast && <Toast key={toast.key} msg={toast.msg} type={toast.type} onClose={closeToast}/>}
     </div>
   );
